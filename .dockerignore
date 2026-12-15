@@ -1,0 +1,13 @@
+# Never send local credentials or generated runtime state to a Docker build
+# context. The Dockerfiles copy only Go source, but excluding these files also
+# protects a future Dockerfile change or remote build daemon.
+.env
+.env.*
+.git/
+.mirage-smoke-state/
+.ci-diagnostics/
+.ci-evidence/
+
+# Test and interpreter artifacts are not build inputs.
+**/__pycache__/
+**/*.pyc

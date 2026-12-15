@@ -1,0 +1,164 @@
+services:
+  gateway:
+    # Core proxy: it spans trust zones but has no host-published port. Only the
+    # separate edge service can reach it with MIRAGE_INGRESS_TOKEN.
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/outage/fail_closed.conf:/etc/nginx/outage/fail_closed.conf:ro
+      - ./deploy/nginx/outage/degraded.conf:/etc/nginx/outage/degraded.conf:ro
+      - ./deploy/nginx/outage-policy.conf.template:/etc/nginx/templates/outage-policy.conf.template:ro
+      - ./deploy/nginx/sentinel-pool.conf.template:/etc/nginx/templates/sentinel-pool.conf.template:ro
+      - ./deploy/nginx/gateway-token.conf.template:/etc/nginx/templates/gateway-token.conf.template:ro
+      - ./deploy/nginx/origin-token.conf.template:/etc/nginx/templates/origin-token.conf.template:ro
+      - ./deploy/nginx/ingress-auth.conf.template:/etc/nginx/templates/ingress-auth.conf.template:ro
+      - ./deploy/nginx/05-validate-secrets.sh:/docker-entrypoint.d/05-validate-secrets.sh:ro
+    environment:
+      MIRAGE_GATEWAY_TOKEN: ${MIRAGE_GATEWAY_TOKEN:?Set a random gateway credential of at least 32 characters}
+      MIRAGE_INGRESS_TOKEN: ${MIRAGE_INGRESS_TOKEN:?Set a separate random ingress credential of at least 32 characters}
+      MIRAGE_LABYRINTH_TOKEN: ${MIRAGE_LABYRINTH_TOKEN:?Set a separate random Labyrinth credential of at least 32 characters}
+      MIRAGE_OUTAGE_POLICY: ${MIRAGE_OUTAGE_POLICY:-fail_closed}
+      MIRAGE_REQUIRED_SECRETS: "MIRAGE_GATEWAY_TOKEN MIRAGE_INGRESS_TOKEN MIRAGE_LABYRINTH_TOKEN"
+      MIRAGE_VALIDATE_OUTAGE_POLICY: "true"
+      NGINX_ENVSUBST_FILTER: '^(MIRAGE_GATEWAY_TOKEN|MIRAGE_INGRESS_TOKEN|MIRAGE_LABYRINTH_TOKEN|MIRAGE_OUTAGE_POLICY)$'
+    depends_on:
+      sentinel:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      labyrinth:
+        condition: service_started
+    read_only: true
+    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    networks: [sentinel_control, protected_origin, deception_origin, gateway_ingress]
+    mem_limit: 96m
+    cpus: 0.75
+    pids_limit: 32
+    logging: &bounded_logs
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  edge:
+    # The only host-published service. It applies request limits and injects a
+    # one-way ingress credential before reaching the core gateway.
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    ports:
+      - "127.0.0.1:${MIRAGE_PORT:-8088}:8080"
+    volumes:
+      - ./deploy/nginx/edge.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/edge-ingress-token.conf.template:/etc/nginx/templates/edge-ingress-token.conf.template:ro
+      - ./deploy/nginx/rate-limits.conf.template:/etc/nginx/templates/rate-limits.conf.template:ro
+      - ./deploy/nginx/rate-policy.conf.template:/etc/nginx/templates/rate-policy.conf.template:ro
+      - ./deploy/nginx/05-validate-secrets.sh:/docker-entrypoint.d/05-validate-secrets.sh:ro
+    environment:
+      MIRAGE_INGRESS_TOKEN: ${MIRAGE_INGRESS_TOKEN:?Set a separate random ingress credential of at least 32 characters}
+      MIRAGE_REQUIRED_SECRETS: "MIRAGE_INGRESS_TOKEN"
+      MIRAGE_EDGE_RATE_DRY_RUN: ${MIRAGE_EDGE_RATE_DRY_RUN:-on}
+      MIRAGE_EDGE_GLOBAL_RATE_RPS: ${MIRAGE_EDGE_GLOBAL_RATE_RPS:-1000}
+      MIRAGE_EDGE_GLOBAL_BURST: ${MIRAGE_EDGE_GLOBAL_BURST:-512}
+      MIRAGE_EDGE_CLIENT_RATE_RPS: ${MIRAGE_EDGE_CLIENT_RATE_RPS:-1000}
+      MIRAGE_EDGE_CLIENT_BURST: ${MIRAGE_EDGE_CLIENT_BURST:-512}
+      MIRAGE_EDGE_GLOBAL_CONN_LIMIT: ${MIRAGE_EDGE_GLOBAL_CONN_LIMIT:-768}
+      MIRAGE_VALIDATE_RATE_POLICY: "true"
+      NGINX_ENVSUBST_FILTER: '^(MIRAGE_INGRESS_TOKEN|MIRAGE_EDGE_.*)$'
+    depends_on:
+      gateway:
+        condition: service_started
+    read_only: true
+    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    # Docker's host-port publishing needs a non-internal attachment on this
+    # local engine. Keep the core path on the dedicated internal network, and
+    # apply production egress controls outside this Compose-only topology.
+    networks: [edge, gateway_ingress]
+    mem_limit: 96m
+    cpus: 0.75
+    pids_limit: 32
+    logging: *bounded_logs
+  sentinel:
+    build:
+      context: .
+      args:
+        SOURCE_DATE_EPOCH: "0"
+    environment:
+      # Bound Go scheduler parallelism to a small service appropriate for the
+      # 0.5 CPU quota, while leaving PID headroom for the Go healthcheck.
+      GOMAXPROCS: "2"
+      MIRAGE_HMAC_KEY: ${MIRAGE_HMAC_KEY:?Set a random secret of at least 32 characters}
+      MIRAGE_GATEWAY_TOKEN: ${MIRAGE_GATEWAY_TOKEN:?Set a random gateway credential of at least 32 characters}
+      MIRAGE_BUILD_ID: ${MIRAGE_BUILD_ID:-local-unversioned}
+      MIRAGE_THRESHOLD: ${MIRAGE_THRESHOLD:-60}
+      MIRAGE_SHADOW: ${MIRAGE_SHADOW:-true}
+      MIRAGE_ENFORCE: ${MIRAGE_ENFORCE:-false}
+      MIRAGE_RATE_LIMIT: ${MIRAGE_RATE_LIMIT:-30}
+      MIRAGE_RATE_SCORE: ${MIRAGE_RATE_SCORE:-25}
+      MIRAGE_RATE_WINDOW_SECONDS: ${MIRAGE_RATE_WINDOW_SECONDS:-10}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/sentinel", "healthcheck"]
+      interval: 10s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
+    networks: [sentinel_control]
+    mem_limit: 128m
+    cpus: 0.5
+    # Go's runtime and its healthcheck need headroom beyond the main process.
+    pids_limit: 64
+    logging: *bounded_logs
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+      args:
+        SOURCE_DATE_EPOCH: "0"
+    environment:
+      MIRAGE_GATEWAY_TOKEN: ${MIRAGE_GATEWAY_TOKEN:?Set a random gateway credential of at least 32 characters}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    networks: [protected_origin]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 16
+    logging: *bounded_logs
+  labyrinth:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    volumes:
+      - ./decoy:/usr/share/nginx/html:ro
+      - ./deploy/decoy.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/nginx/05-validate-secrets.sh:/docker-entrypoint.d/05-validate-secrets.sh:ro
+    environment:
+      MIRAGE_LABYRINTH_TOKEN: ${MIRAGE_LABYRINTH_TOKEN:?Set a separate random Labyrinth credential of at least 32 characters}
+      MIRAGE_REQUIRED_SECRETS: "MIRAGE_LABYRINTH_TOKEN"
+      NGINX_ENVSUBST_FILTER: ^MIRAGE_LABYRINTH_TOKEN$
+    read_only: true
+    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    networks: [deception_origin]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 16
+    logging: *bounded_logs
+networks:
+  sentinel_control:
+    internal: true
+  protected_origin:
+    internal: true
+  deception_origin:
+    internal: true
+  gateway_ingress:
+    internal: true
+  edge: {}

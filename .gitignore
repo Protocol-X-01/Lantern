@@ -1,0 +1,13 @@
+# Local runtime secrets and generated development state.
+.env
+.env.*
+!.env.example
+.mirage-smoke-state/
+.ci-diagnostics/
+.ci-evidence/
+*.log
+coverage.out
+*.test
+__pycache__/
+*.py[cod]
+.DS_Store

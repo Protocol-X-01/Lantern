@@ -1,0 +1,2 @@
+# Replace, rather than forward, any client-supplied ingress credential.
+proxy_set_header X-Mirage-Ingress-Key "${MIRAGE_INGRESS_TOKEN}";

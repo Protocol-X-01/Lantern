@@ -1,0 +1,5 @@
+map $mirage_decision $mirage_origin_token {
+  default "";
+  allow "${MIRAGE_GATEWAY_TOKEN}";
+  deceive "${MIRAGE_LABYRINTH_TOKEN}";
+}

@@ -1,0 +1,7 @@
+# Only the outer edge proxy knows this credential. The core gateway rejects
+# requests originating from its protected/deception/control networks unless the
+# edge has injected it over the dedicated gateway_ingress network.
+map $http_x_mirage_ingress_key $mirage_ingress_authorized {
+  default 0;
+  "${MIRAGE_INGRESS_TOKEN}" 1;
+}

@@ -1,0 +1,9 @@
+# Rendered by the official NGINX Docker entrypoint before startup. Keeping this
+# include separate from nginx.conf lets the edge resource policy be configurable
+# without placing unresolved environment-variable syntax in the live NGINX config.
+limit_req_dry_run ${MIRAGE_EDGE_RATE_DRY_RUN};
+limit_req zone=mirage_global burst=${MIRAGE_EDGE_GLOBAL_BURST} nodelay;
+limit_req zone=mirage_client burst=${MIRAGE_EDGE_CLIENT_BURST} nodelay;
+# Reserve worker headroom below the 2 x 1024 connection capacity. Unlike the
+# direct-peer guard, this fixed-key ceiling also applies across peer rotation.
+limit_conn mirage_global_conn ${MIRAGE_EDGE_GLOBAL_CONN_LIMIT};

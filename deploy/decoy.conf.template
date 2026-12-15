@@ -1,0 +1,36 @@
+client_body_temp_path /tmp/client_temp;
+proxy_temp_path /tmp/proxy_temp;
+fastcgi_temp_path /tmp/fastcgi_temp;
+uwsgi_temp_path /tmp/uwsgi_temp;
+scgi_temp_path /tmp/scgi_temp;
+map_hash_bucket_size 128;
+map $http_x_mirage_gateway_key $mirage_gateway_authenticated {
+  default 0;
+  "${MIRAGE_LABYRINTH_TOKEN}" 1;
+}
+map $http_x_mirage_request_id $mirage_decoy_request_id {
+  default unavailable;
+  "~^[A-Za-z0-9._-]{1,128}$" $http_x_mirage_request_id;
+}
+log_format mirage_labyrinth 'request_id=$mirage_decoy_request_id status=$status';
+map "$http_authorization$http_cookie$http_referer$http_x_forwarded_for$http_x_real_ip$http_content_length$http_transfer_encoding" $mirage_decoy_extra_metadata {
+  "" 0;
+  default 1;
+}
+
+server {
+  listen 8080;
+  server_name _;
+  root /usr/share/nginx/html;
+  index index.html;
+  server_tokens off;
+  access_log /dev/stdout mirage_labyrinth;
+
+  location / {
+    if ($mirage_gateway_authenticated = 0) { return 403; }
+    if ($mirage_decoy_extra_metadata = 1) { return 400; }
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($request_uri != "/") { return 404; }
+    try_files $uri $uri/ =404;
+  }
+}

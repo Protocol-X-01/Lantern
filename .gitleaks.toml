@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+# Local runtime credentials are intentionally ignored by source scans. They are
+# excluded from Git and Docker contexts, and must never be committed.
+[allowlist]
+paths = [
+  '''^\.env$''',
+  '''^scripts/__pycache__/''',
+]

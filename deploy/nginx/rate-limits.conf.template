@@ -1,0 +1,2 @@
+limit_req_zone $server_name zone=mirage_global:1m rate=${MIRAGE_EDGE_GLOBAL_RATE_RPS}r/s;
+limit_req_zone $binary_remote_addr zone=mirage_client:10m rate=${MIRAGE_EDGE_CLIENT_RATE_RPS}r/s;

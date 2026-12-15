@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The workflow needs source checkout only. It never receives deployment secrets
+# and creates an isolated local test configuration on the hosted runner.
+permissions:
+  contents: read
+
+concurrency:
+  group: mirage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Go and configuration checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned full commit SHAs reduce the mutable-tag supply-chain surface.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Scan the candidate tree for secrets
+        shell: bash
+        env:
+          GITLEAKS_VERSION: 8.30.0
+          GITLEAKS_LINUX_X64_SHA256: 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+        run: |
+          runtime_env_files=$(git ls-files -- ':(glob)**/.env' ':(glob)**/.env.*' ':(exclude,glob)**/.env.example')
+          if [[ -n "$runtime_env_files" ]]; then
+            echo "Runtime environment files must stay outside Git."
+            exit 1
+          fi
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/mirage-secret-scan.XXXXXX")
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive" \
+            --output "$scan_dir/$archive"
+          printf '%s  %s\n' "$GITLEAKS_LINUX_X64_SHA256" "$scan_dir/$archive" | sha256sum --strict --check
+          tar -xzf "$scan_dir/$archive" -C "$scan_dir" gitleaks
+          mkdir "$scan_dir/source"
+          git archive HEAD | tar -xf - -C "$scan_dir/source"
+          "$scan_dir/gitleaks" dir "$scan_dir/source" --config .gitleaks.toml --redact --no-banner
+      - name: Run race tests and static checks
+        run: |
+          go mod verify
+          go test -race ./...
+          go vet ./...
+          for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
+          sh -n deploy/nginx/05-validate-secrets.sh
+          bash scripts/smoke-state-test.sh
+          python3 scripts/continuity-journey-test.py
+          python3 scripts/local-image-archive-test.py
+          PYTHONOPTIMIZE=1 python3 scripts/continuity-journey-test.py
+      - name: Validate Compose without displaying secrets
+        env:
+          MIRAGE_HMAC_KEY: ci-hmac-key-0123456789abcdef0123456789abcdef
+          MIRAGE_GATEWAY_TOKEN: ci-gateway-token-0123456789abcdef0123456789
+          MIRAGE_INGRESS_TOKEN: ci-ingress-token-0123456789abcdef0123456789
+          MIRAGE_LABYRINTH_TOKEN: ci-labyrinth-token-0123456789abcdef01234567
+        run: docker compose config --quiet
+
+  local-integration:
+    name: Isolated local integration suite
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Create an ephemeral local test configuration
+        run: |
+          umask 077
+          cp .env.example .env
+          sed -i \
+            -e 's/replace-with-at-least-32-random-characters/ci-hmac-key-0123456789abcdef0123456789abcdef/' \
+            -e 's/replace-with-a-separate-random-gateway-credential-of-at-least-32-characters/ci-gateway-token-0123456789abcdef0123456789/' \
+            -e 's/replace-with-a-separate-random-ingress-credential-of-at-least-32-characters/ci-ingress-token-0123456789abcdef0123456789/' \
+            -e 's/replace-with-a-separate-random-labyrinth-credential-of-at-least-32-characters/ci-labyrinth-token-0123456789abcdef01234567/' \
+            .env
+          chmod 600 .env
+      - name: Run isolated gateway proof suite
+        shell: bash
+        env:
+          MIRAGE_BUILD_ID: ${{ github.sha }}
+        run: |
+          umask 077
+          mkdir .ci-evidence
+          ./scripts/rate-limit-smoke.sh
+          bash scripts/ci-proof-record.sh rate-control >.ci-evidence/rate-control.txt
+          ./scripts/rate-limit-smoke.sh --journeys
+          bash scripts/ci-proof-record.sh shared-journeys >.ci-evidence/shared-journeys.txt
+          ./scripts/red-team-smoke.sh
+          bash scripts/ci-proof-record.sh routing >.ci-evidence/routing.txt
+          ./scripts/continuity-smoke.sh
+          bash scripts/ci-proof-record.sh continuity >.ci-evidence/continuity.txt
+          bash scripts/policy-rollback-smoke.sh | tee .ci-evidence/policy-rollback-outcomes.txt
+          bash scripts/ci-proof-record.sh policy-rollback >.ci-evidence/policy-rollback.txt
+          bash scripts/verify-local-posture.sh >.ci-evidence/restored-posture.txt
+      - name: Retain successful gateway proof records
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mirage-local-integration-proof
+          path: .ci-evidence/*.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Collect failure metadata
+        if: failure()
+        run: |
+          mkdir -p .ci-diagnostics
+          docker compose ps --all >.ci-diagnostics/compose-ps.txt || true
+          docker version >.ci-diagnostics/docker-version.txt || true
+          docker compose images >.ci-diagnostics/compose-images.txt || true
+      - name: Retain failure metadata
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mirage-local-integration-diagnostics
+          path: .ci-diagnostics/*.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove synthetic local stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans
