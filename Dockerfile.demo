@@ -1,6 +1,6 @@
 # Keep this builder aligned with Sentinel; update its tag and digest together.
 ARG SOURCE_DATE_EPOCH=0
-FROM golang:1.24-alpine@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 AS build
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG SOURCE_DATE_EPOCH
 WORKDIR /src
 COPY go.mod ./
