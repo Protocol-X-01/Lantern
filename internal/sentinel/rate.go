@@ -7,6 +7,7 @@ import (
 
 const maxRateClients = 8192
 const maxRatePrunePerRequest = 32
+const maxBanListClients = 4096
 
 type bucket struct {
 	client string
@@ -14,28 +15,44 @@ type bucket struct {
 	count  int
 }
 
-// Every bucket shares the configured window and new windows use a monotonic
-// clock. Adding or resetting a bucket therefore puts its expiry at the tail.
-// Access to the table is serialized by Sentinel's rate mutex.
+// rateTable is a bounded, LRU-style rate identity table. When the table is
+// full, expired entries are reclaimed first; if still full, the oldest tracked
+// client is evicted and moved to the ban list so it cannot restart at count 0.
 type rateTable struct {
-	clients map[string]*list.Element
-	expiry  list.List
+	clients  map[string]*list.Element
+	expiry   list.List
+	banList  map[string]*list.Element // evicted client -> expiry-list element holding last count
+	banOrder list.List                // FIFO order for bounding the ban list
 }
 
 func (t *rateTable) observe(client string, now time.Time, window time.Duration, limit int) (exceeded, tracked bool, pruned uint64) {
 	entry := t.clients[client]
 	if entry == nil {
-		if len(t.clients) >= maxRateClients {
+		// A previously evicted client returns: restore its last count so it
+		// doesn't get a fresh start at 0 and bypass rate scoring.
+		if banEntry, ok := t.banList[client]; ok {
+			b := banEntry.Value.(*bucket)
+			// Restore the saved count, but don't let it sit exactly at the
+			// limit where the next request would immediately cross it — bump
+			// by one so the returning peer is already rate-scored on arrival.
+			b.count = min(b.count+1, limit+1)
+			b.end = now.Add(window)
+			t.expiry.MoveToBack(banEntry)
+			t.clients[client] = banEntry
+			delete(t.banList, client)
+			t.banOrder.Remove(banEntry)
+			entry = banEntry
+		} else if len(t.clients) >= maxRateClients {
 			pruned = t.reclaim(now)
 			if len(t.clients) >= maxRateClients {
 				// Table is full and no entries could be reclaimed. Evict the
-				// oldest tracked client (front of the expiry list) to make room
-				// for the new one, keeping the table bounded without letting a
-				// new client bypass rate scoring entirely.
+				// oldest tracked client (front of the expiry list) and move it
+				// to the ban list so it cannot restart at count 0.
 				if entry := t.expiry.Front(); entry != nil {
 					b := entry.Value.(*bucket)
 					delete(t.clients, b.client)
 					t.expiry.Remove(entry)
+					t.addToBanList(b.client, b.count)
 				}
 				entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
 				t.clients[client] = entry
@@ -58,6 +75,27 @@ func (t *rateTable) observe(client string, now time.Time, window time.Duration, 
 		b.count++
 	}
 	return b.count > limit, true, pruned
+}
+
+// addToBanList records an evicted client's last count so it can be restored
+// if it returns. The ban list is bounded; when full, the oldest entry is
+// dropped to keep memory bounded.
+func (t *rateTable) addToBanList(client string, count int) {
+	if t.banList == nil {
+		t.banList = make(map[string]*list.Element)
+	}
+	if _, exists := t.banList[client]; exists {
+		return
+	}
+	if len(t.banList) >= maxBanListClients {
+		if front := t.banOrder.Front(); front != nil {
+			old := front.Value.(*bucket)
+			delete(t.banList, old.client)
+			t.banOrder.Remove(front)
+		}
+	}
+	entry := t.banOrder.PushBack(&bucket{client: client, end: time.Time{}, count: count})
+	t.banList[client] = entry
 }
 
 func (t *rateTable) reclaim(now time.Time) uint64 {

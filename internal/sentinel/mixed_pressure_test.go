@@ -19,7 +19,7 @@ func TestMixedSyntheticRatePressurePreservesBenignJourneys(t *testing.T) {
 	const churn = 100_000
 	for i := 0; i < churn; i++ {
 		peer := fmt.Sprintf("2001:db8::%x", i)
-		_, _ = s.score(peer, "/", "", "", "browser")
+		_, _ = s.score(peer, "/", "", "", "browser", 0)
 	}
 	if len(s.rates.clients) != maxRateClients {
 		t.Fatalf("table exceeded bound: got %d entries, want %d", len(s.rates.clients), maxRateClients)
@@ -33,16 +33,16 @@ func TestMixedSyntheticRatePressurePreservesBenignJourneys(t *testing.T) {
 	// 3. An established peer at its rate limit crosses the threshold on next request.
 	peer := "198.51.100.1"
 	for range cfg.Limit {
-		s.score(peer, "/", "", "", "browser")
+		s.score(peer, "/", "", "", "browser", 0)
 	}
-	score, _ := s.score(peer, "/", "", "", "browser")
+	score, _ := s.score(peer, "/", "", "", "browser", 0)
 	if score < cfg.RateScore {
 		t.Fatalf("established peer at limit should cross threshold: score=%d want>=%d", score, cfg.RateScore)
 	}
 
 	// 4. A brand-new peer is admitted via eviction when table is full.
 	newPeer := "198.51.100.99"
-	score, _ = s.score(newPeer, "/", "", "", "browser")
+	score, _ = s.score(newPeer, "/", "", "", "browser", 0)
 	if score != 0 {
 		t.Fatalf("new peer first request should not be rate-scored: score=%d", score)
 	}
@@ -54,7 +54,7 @@ func TestMixedSyntheticRatePressurePreservesBenignJourneys(t *testing.T) {
 	}
 
 	// 5. Other signals (path, UA) are still scored when table is full.
-	score, reasons := s.score("198.51.100.98", "/.env", "/.env", "", "sqlmap")
+	score, reasons := s.score("198.51.100.98", "/.env", "/.env", "", "sqlmap", 0)
 	if score != 60 {
 		t.Fatalf("sensitive path + missing UA should score 60 on full table: score=%d", score)
 	}
@@ -77,5 +77,47 @@ func TestMixedSyntheticRatePressurePreservesBenignJourneys(t *testing.T) {
 	}
 	if !hasSensitive || !hasUA {
 		t.Fatalf("other signals lost on full table: reasons=%v", reasons)
+	}
+}
+
+func TestEvictedPeerRestoresCountOnReturn(t *testing.T) {
+	cfg := Config{
+		Threshold: 60, Shadow: true, Limit: 2, RateScore: 25, Window: time.Minute,
+		Key: []byte("secure-hmac-key-0123456789abcdef0123456789"), GatewayToken: testGatewayToken,
+	}
+	s := newSentinel(cfg, nil)
+	start := time.Unix(0, 0)
+	s.now = func() time.Time { return start }
+
+	established := "198.51.100.1"
+	// Bring established peer to its rate limit.
+	for range cfg.Limit {
+		_, _ = s.score(established, "/", "", "", "browser", 0)
+	}
+	score, _ := s.score(established, "/", "", "", "browser", 0)
+	if score < cfg.RateScore {
+		t.Fatalf("established peer at limit should cross threshold: score=%d want>=%d", score, cfg.RateScore)
+	}
+
+	// Flood the table with fresh peers to evict the established peer.
+	// 8192 fills the table; a few more trigger eviction. Ban list holds 4096,
+	// so this small flood keeps the established peer's ban entry intact.
+	const churn = 8292
+	for i := 0; i < churn; i++ {
+		peer := fmt.Sprintf("2001:db8::%x", i)
+		_, _ = s.score(peer, "/", "", "", "browser", 0)
+	}
+	if _, exists := s.rates.clients[established]; exists {
+		t.Fatal("established peer should have been evicted from full table")
+	}
+
+	// Established peer returns: ban list should restore its count,
+	// so it's immediately rate-scored (not starting from 0).
+	score, _ = s.score(established, "/", "", "", "browser", 0)
+	if score < cfg.RateScore {
+		t.Fatalf("evicted peer returning should be rate-scored: score=%d want>=%d", score, cfg.RateScore)
+	}
+	if _, exists := s.rates.clients[established]; !exists {
+		t.Fatal("evicted peer should be back in rate table after return")
 	}
 }

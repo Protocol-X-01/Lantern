@@ -33,6 +33,12 @@ type Config struct {
 	Limit        int
 	RateScore    int
 	Window       time.Duration
+
+	// EncryptedGatewayToken, when set, holds an AES-GCM encrypted gateway
+	// token produced by secret.Encrypt. Decrypted at startup using the key
+	// from MIRAGE_TOKEN_KEY so the token is never stored in plaintext at
+	// rest. When empty, MIRAGE_GATEWAY_TOKEN (plaintext) is used instead.
+	EncryptedGatewayToken string
 }
 
 const maxPathDecodeLayers = 64
@@ -142,7 +148,13 @@ func (s *Sentinel) auth(w http.ResponseWriter, r *http.Request) {
 		query = parsed.RawQuery
 	}
 	ua := r.Header.Get("X-Mirage-UA")
-	score, reasons := s.score(client, path, rawPath, query, ua)
+	bodySize := 0
+	if cl := r.Header.Get("X-Mirage-Content-Length"); cl != "" {
+		if n, err := strconv.Atoi(cl); err == nil && n >= 0 {
+			bodySize = n
+		}
+	}
+	score, reasons := s.score(client, path, rawPath, query, ua, bodySize)
 	threshold := score >= s.cfg.Threshold
 	would := actionAllow
 	deceptionEligible := eligibleForDeception(
@@ -261,7 +273,7 @@ func (s *Sentinel) rateMetrics() rateMetricSnapshot {
 	}
 }
 
-func (s *Sentinel) score(client, path, rawPath, query, ua string) (int, []string) {
+func (s *Sentinel) score(client, path, rawPath, query, ua string, bodySize int) (int, []string) {
 	var n int
 	reasons := []string{}
 	add := func(points int, reason string) { n += points; reasons = append(reasons, reason) }
@@ -276,6 +288,10 @@ func (s *Sentinel) score(client, path, rawPath, query, ua string) (int, []string
 	}
 	if ua == "" || strings.Contains(strings.ToLower(ua), "sqlmap") || strings.Contains(strings.ToLower(ua), "nikto") || strings.Contains(strings.ToLower(ua), "masscan") {
 		add(25, "automation_or_missing_user_agent")
+	}
+	// Large uploads are common in exfiltration and destructive attacks.
+	if bodySize > 1<<20 { // 1 MiB
+		add(25, "large_body_upload")
 	}
 	s.mu.Lock()
 	thresholdExceeded, tracked, pruned := s.rates.observe(client, s.now(), s.cfg.Window, s.cfg.Limit)
@@ -449,8 +465,29 @@ func ConfigFromEnv() (Config, error) {
 		return Config{}, err
 	}
 	gatewayToken := os.Getenv("MIRAGE_GATEWAY_TOKEN")
-	if err := secret.Require("MIRAGE_GATEWAY_TOKEN", gatewayToken); err != nil {
-		return Config{}, err
+	encryptedGatewayToken := os.Getenv("MIRAGE_ENCRYPTED_GATEWAY_TOKEN")
+	tokenKey := os.Getenv("MIRAGE_TOKEN_KEY")
+	var decryptedToken string
+	if encryptedGatewayToken != "" {
+		if tokenKey == "" {
+			return Config{}, fmt.Errorf("MIRAGE_TOKEN_KEY is required when MIRAGE_ENCRYPTED_GATEWAY_TOKEN is set")
+		}
+		if err := secret.Require("MIRAGE_TOKEN_KEY", tokenKey); err != nil {
+			return Config{}, err
+		}
+		if len(tokenKey) != 32 {
+			return Config{}, fmt.Errorf("MIRAGE_TOKEN_KEY must be exactly 32 bytes for AES-256-GCM")
+		}
+		decrypted, err := secret.Decrypt([]byte(tokenKey), encryptedGatewayToken)
+		if err != nil {
+			return Config{}, fmt.Errorf("failed to decrypt MIRAGE_ENCRYPTED_GATEWAY_TOKEN: %w", err)
+		}
+		decryptedToken = decrypted
+	} else {
+		if err := secret.Require("MIRAGE_GATEWAY_TOKEN", gatewayToken); err != nil {
+			return Config{}, err
+		}
+		decryptedToken = gatewayToken
 	}
 	buildID, err := envAuditIdentifier("MIRAGE_BUILD_ID", "local-unversioned")
 	if err != nil {
@@ -467,7 +504,7 @@ func ConfigFromEnv() (Config, error) {
 	if shadow == enforce {
 		return Config{}, fmt.Errorf("MIRAGE_SHADOW and MIRAGE_ENFORCE must be exactly one of true/false (shadow) or false/true (enforce)")
 	}
-	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: gatewayToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window}, nil
+	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken}, nil
 }
 
 func envAuditIdentifier(k, fallback string) (string, error) {

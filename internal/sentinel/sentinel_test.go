@@ -291,7 +291,7 @@ func TestSensitivePathInQueryIsObservedBelowThreshold(t *testing.T) {
 func TestRateStateIsBoundedAndFailsOpenWhenSaturated(t *testing.T) {
 	s := testSentinel()
 	fillRateTable(s, s.now())
-	score, reasons := s.score("198.51.100.1", "/", "", "", "browser")
+	score, reasons := s.score("198.51.100.1", "/", "", "", "browser", 0)
 	if score != 0 || len(s.rates.clients) != maxRateClients {
 		t.Fatalf("saturated rate state should remain bounded and add no risk points: score=%d size=%d", score, len(s.rates.clients))
 	}
@@ -309,7 +309,7 @@ func TestRateStateIsBoundedAndFailsOpenWhenSaturated(t *testing.T) {
 func TestRateStateSaturationPreservesOtherSignals(t *testing.T) {
 	s := testSentinel()
 	fillRateTable(s, s.now())
-	score, reasons := s.score("198.51.100.9", "/.env", "/.env", "", "sqlmap")
+	score, reasons := s.score("198.51.100.9", "/.env", "/.env", "", "sqlmap", 0)
 	if score != 60 || len(s.rates.clients) != maxRateClients {
 		t.Fatalf("saturated table should skip only new-client rate points, preserving other signals: score=%d size=%d", score, len(s.rates.clients))
 	}
@@ -332,7 +332,7 @@ func TestOneRequestPerIdentityAvoidsPerClientRateSignal(t *testing.T) {
 	const identities = 100_000
 	for i := 0; i < identities; i++ {
 		client := fmt.Sprintf("2001:db8::%x", i)
-		score, reasons := s.score(client, "/", "", "", "browser")
+		score, reasons := s.score(client, "/", "", "", "browser", 0)
 		if score != 0 || strings.Contains(strings.Join(reasons, ","), "request_rate_threshold") {
 			t.Fatalf("one request from identity %s unexpectedly triggered per-client rate scoring: score=%d reasons=%v", client, score, reasons)
 		}
@@ -353,7 +353,7 @@ func TestRepeatedIdentityCrossesConfiguredRateLimitAndWindowResets(t *testing.T)
 	s.now = func() time.Time { return now }
 	client := "192.0.2.55"
 	for request := 1; request <= s.cfg.Limit+1; request++ {
-		score, reasons := s.score(client, "/", "", "", "browser")
+		score, reasons := s.score(client, "/", "", "", "browser", 0)
 		if request <= s.cfg.Limit && score != 0 {
 			t.Fatalf("request %d unexpectedly scored %d before rate limit", request, score)
 		}
@@ -362,7 +362,7 @@ func TestRepeatedIdentityCrossesConfiguredRateLimitAndWindowResets(t *testing.T)
 		}
 	}
 	now = now.Add(s.cfg.Window)
-	if score, reasons := s.score(client, "/", "", "", "browser"); score != 0 || strings.Contains(strings.Join(reasons, ","), "request_rate_threshold") {
+	if score, reasons := s.score(client, "/", "", "", "browser", 0); score != 0 || strings.Contains(strings.Join(reasons, ","), "request_rate_threshold") {
 		t.Fatalf("expired bucket did not reset: score=%d reasons=%v", score, reasons)
 	}
 }
@@ -374,15 +374,15 @@ func TestRateWindowResetsAtExactBoundary(t *testing.T) {
 	now := base
 	s.now = func() time.Time { return now }
 
-	if score, _ := s.score("192.0.2.77", "/", "", "", "browser"); score != 0 {
+	if score, _ := s.score("192.0.2.77", "/", "", "", "browser", 0); score != 0 {
 		t.Fatalf("first request score = %d, want 0", score)
 	}
 	now = base.Add(s.cfg.Window - time.Nanosecond)
-	if score, _ := s.score("192.0.2.77", "/", "", "", "browser"); score != 25 {
+	if score, _ := s.score("192.0.2.77", "/", "", "", "browser", 0); score != 25 {
 		t.Fatalf("request inside window score = %d, want 25", score)
 	}
 	now = base.Add(s.cfg.Window)
-	if score, _ := s.score("192.0.2.77", "/", "", "", "browser"); score != 0 {
+	if score, _ := s.score("192.0.2.77", "/", "", "", "browser", 0); score != 0 {
 		t.Fatalf("request at exact window boundary score = %d, want reset", score)
 	}
 
@@ -400,7 +400,7 @@ func TestRatePressureDoesNotDivertMissingUserAgentForSharedPeer(t *testing.T) {
 	s.cfg.Enforce = true
 	peer := "192.0.2.88"
 	for request := 0; request < s.cfg.Limit; request++ {
-		s.score(peer, "/", "", "", "browser")
+		s.score(peer, "/", "", "", "browser", 0)
 	}
 	r := authTestRequest()
 	r.Header.Del("X-Mirage-UA")
@@ -420,9 +420,9 @@ func TestRatePressureEscalatesSensitivePath(t *testing.T) {
 	s := testSentinel()
 	peer := "192.0.2.89"
 	for request := 0; request < s.cfg.Limit; request++ {
-		s.score(peer, "/", "", "", "browser")
+		s.score(peer, "/", "", "", "browser", 0)
 	}
-	if score, reasons := s.score(peer, "/.env", "/.env", "", "browser"); score != 60 || !strings.Contains(strings.Join(reasons, ","), "request_rate_threshold") {
+	if score, reasons := s.score(peer, "/.env", "/.env", "", "browser", 0); score != 60 || !strings.Contains(strings.Join(reasons, ","), "request_rate_threshold") {
 		t.Fatalf("rate pressure should escalate a sensitive path to threshold: score=%d reasons=%v", score, reasons)
 	}
 }
@@ -433,7 +433,7 @@ func TestFullRateTableAdmitsNewPeerAtFirstExpiry(t *testing.T) {
 	fillRateTable(s, now)
 	now = now.Add(s.cfg.Window - time.Nanosecond)
 	s.now = func() time.Time { return now }
-	score, reasons := s.score("198.51.100.10", "/", "", "", "browser")
+	score, reasons := s.score("198.51.100.10", "/", "", "", "browser", 0)
 	if score != 0 || len(reasons) != 0 {
 		t.Fatalf("before expiry: new peer should be admitted via eviction: score=%d reasons=%v", score, reasons)
 	}
@@ -442,8 +442,8 @@ func TestFullRateTableAdmitsNewPeerAtFirstExpiry(t *testing.T) {
 	}
 	now = now.Add(time.Nanosecond)
 	// Renew the oldest identity before admitting another new one.
-	s.score("198.18.0.0", "/", "", "", "browser")
-	score, reasons = s.score("198.51.100.11", "/", "", "", "browser")
+	s.score("198.18.0.0", "/", "", "", "browser", 0)
+	score, reasons = s.score("198.51.100.11", "/", "", "", "browser", 0)
 	if score != 0 || len(reasons) != 0 || s.rates.clients["198.51.100.11"] == nil {
 		t.Fatalf("at expiry: second new peer was not admitted: score=%d reasons=%v", score, reasons)
 	}
@@ -459,7 +459,7 @@ func TestFullRateTableAdmitsNewPeerAtFirstExpiry(t *testing.T) {
 func TestRateMetricsAreAuthorizedAndExcludeRawAddresses(t *testing.T) {
 	s := testSentinel()
 	for request := 0; request <= s.cfg.Limit; request++ {
-		s.score("192.0.2.123", "/", "", "", "browser")
+		s.score("192.0.2.123", "/", "", "", "browser", 0)
 	}
 
 	for _, token := range []string{"", "attacker-controlled"} {
@@ -593,7 +593,7 @@ func TestRateCounterSaturatesWithoutIntegerGrowth(t *testing.T) {
 	s.rates.observe("192.0.2.9", s.now(), s.cfg.Window, s.cfg.Limit)
 	b := s.rates.clients["192.0.2.9"].Value.(*bucket)
 	b.count = int(^uint(0) >> 1)
-	_, _ = s.score("192.0.2.9", "/", "", "", "browser")
+	_, _ = s.score("192.0.2.9", "/", "", "", "browser", 0)
 	if got := b.count; got != int(^uint(0)>>1) {
 		t.Fatalf("counter unexpectedly changed: %d", got)
 	}
@@ -745,7 +745,7 @@ func BenchmarkSaturatedRateLookup(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			s.score("2001:db8::1", "/", "", "", "browser")
+			s.score("2001:db8::1", "/", "", "", "browser", 0)
 		}
 	})
 }
@@ -785,4 +785,52 @@ func TestAuditIdentifierNormalizesUnsafeInput(t *testing.T) {
 			t.Errorf("auditIdentifier(%q) = %q, want %q", tc.value, got, tc.want)
 		}
 	}
+}
+
+func TestLargeBodyUploadIsScored(t *testing.T) {
+	s := testSentinel()
+	// Small body: no body-size signal.
+	score, reasons := s.score("198.51.100.1", "/", "", "", "browser", 100)
+	if containsReason(reasons, "large_body_upload") {
+		t.Fatalf("small body should not trigger large_body_upload: reasons=%v", reasons)
+	}
+	if score != 0 {
+		t.Fatalf("small body should score 0: score=%d", score)
+	}
+
+	// Body over 1 MiB: large_body_upload adds 25 points.
+	score, reasons = s.score("198.51.100.1", "/", "", "", "browser", 2<<20)
+	if !containsReason(reasons, "large_body_upload") {
+		t.Fatalf("large body should trigger large_body_upload: reasons=%v", reasons)
+	}
+	if score != 25 {
+		t.Fatalf("large body should score 25: score=%d", score)
+	}
+
+	// Exactly 1 MiB boundary: not over, no signal.
+	score, reasons = s.score("198.51.100.1", "/", "", "", "browser", 1<<20)
+	if containsReason(reasons, "large_body_upload") {
+		t.Fatalf("1 MiB body should not trigger large_body_upload: reasons=%v", reasons)
+	}
+}
+
+func TestLargeBodyWithSensitivePathCrossesThreshold(t *testing.T) {
+	s := testSentinel()
+	// Sensitive path (35) + large body (25) = 60, at threshold.
+	score, reasons := s.score("198.51.100.1", "/.env", "/.env", "", "browser", 2<<20)
+	if score < s.cfg.Threshold {
+		t.Fatalf("sensitive path + large body should cross threshold: score=%d want>=%d", score, s.cfg.Threshold)
+	}
+	if !containsReason(reasons, "sensitive_path_probe") || !containsReason(reasons, "large_body_upload") {
+		t.Fatalf("expected both signals: reasons=%v score=%d", reasons, score)
+	}
+}
+
+func containsReason(reasons []string, want string) bool {
+	for _, r := range reasons {
+		if r == want {
+			return true
+		}
+	}
+	return false
 }
