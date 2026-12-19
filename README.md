@@ -103,6 +103,8 @@ This is a prototype gateway, not a mature WAF or substitute for authentication, 
 
 ## Copyright
 
+![Copyright](assets/copyright.svg)
+
 Copyright 2026 Protocol-X. All rights reserved.
 
 No license is granted to use, copy, modify, or distribute this software or any part of it without a separate written agreement from Protocol-X.
