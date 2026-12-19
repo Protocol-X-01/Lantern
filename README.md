@@ -101,7 +101,8 @@ For controlled local checks, run `./scripts/red-team-smoke.sh` for low-volume de
 
 This is a prototype gateway, not a mature WAF or substitute for authentication, rate limiting at scale, or independent production security review.
 
-## Licence
+## Copyright
 
-Copyright 2026 Protocol-X. MIRAGE is licensed under the
-[Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
+Copyright 2026 Protocol-X. All rights reserved.
+
+No license is granted to use, copy, modify, or distribute this software or any part of it without a separate written agreement from Protocol-X.
