@@ -195,8 +195,8 @@ Before inviting reviewers, configure the following in GitHub:
    token read-only. The checked-in workflow has only `contents: read`.
 4. Add named maintainers/owners, a private security contact route, and a
    coordinated-disclosure policy before inviting external reports.
-5. Include the approved [Apache-2.0 licence](../LICENSE) and
-   [Protocol-X copyright notice](../NOTICE) in the release source.
+5. Include the [Protocol-X copyright notice](../LICENSE) and
+   [NOTICE](../NOTICE) in the release source.
 
 Use the release candidate section of the pull request template to record a
 non-author review against the exact candidate commit and CI run. Retain
