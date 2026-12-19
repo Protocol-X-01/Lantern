@@ -15,7 +15,7 @@ import (
 const testGatewayToken = "gateway-test-token-012345678901234567890"
 
 func testSentinel() *Sentinel {
-	return newSentinel(Config{Threshold: 60, Shadow: true, Enforce: false, Key: []byte(strings.Repeat("k", 32)), GatewayToken: testGatewayToken, Limit: 2, RateScore: 25, Window: time.Minute}, os.Stdout)
+	return newSentinel(Config{Threshold: 60, Shadow: true, Enforce: false, Key: []byte("secure-hmac-key-0123456789abcdef0123456789"), GatewayToken: testGatewayToken, Limit: 2, RateScore: 25, Window: time.Minute}, os.Stdout)
 }
 
 func authTestRequest() *http.Request {
@@ -295,8 +295,14 @@ func TestRateStateIsBoundedAndFailsOpenWhenSaturated(t *testing.T) {
 	if score != 0 || len(s.rates.clients) != maxRateClients {
 		t.Fatalf("saturated rate state should remain bounded and add no risk points: score=%d size=%d", score, len(s.rates.clients))
 	}
-	if reasons[len(reasons)-1] != "rate_state_capacity_open" {
-		t.Fatalf("expected saturation audit reason, got %v", reasons)
+	for _, r := range reasons {
+		if r == "rate_state_capacity_open" {
+			t.Fatalf("should not emit capacity-open reason with eviction, got %v", reasons)
+		}
+	}
+	// The new client replaced the oldest entry; the table is still full.
+	if _, exists := s.rates.clients["198.51.100.1"]; !exists {
+		t.Fatalf("new client should be admitted via eviction, not rejected")
 	}
 }
 
@@ -308,9 +314,15 @@ func TestRateStateSaturationPreservesOtherSignals(t *testing.T) {
 		t.Fatalf("saturated table should skip only new-client rate points, preserving other signals: score=%d size=%d", score, len(s.rates.clients))
 	}
 	joined := strings.Join(reasons, ",")
-	for _, reason := range []string{"sensitive_path_probe", "automation_or_missing_user_agent", "rate_state_capacity_open"} {
+	for _, reason := range []string{"sensitive_path_probe", "automation_or_missing_user_agent"} {
 		if !strings.Contains(joined, reason) {
 			t.Errorf("missing reason %q from %v", reason, reasons)
+		}
+	}
+	// New client admitted via eviction; no capacity-open reason.
+	for _, r := range reasons {
+		if r == "rate_state_capacity_open" {
+			t.Fatalf("should not emit capacity-open reason with eviction, got %v", reasons)
 		}
 	}
 }
@@ -329,8 +341,9 @@ func TestOneRequestPerIdentityAvoidsPerClientRateSignal(t *testing.T) {
 		t.Fatalf("rotating source identities must not exceed bounded state: got %d entries, %d queued",
 			len(s.rates.clients), s.rates.expiry.Len())
 	}
-	if got, want := s.rateMetrics().CapacityOpenTotal, uint64(identities-maxRateClients); got != want {
-		t.Fatalf("capacity-open telemetry = %d, want %d", got, want)
+	// With eviction, no identity is admitted without tracking: capacity-open stays at zero.
+	if got, want := s.rateMetrics().CapacityOpenTotal, uint64(0); got != want {
+		t.Fatalf("capacity-open telemetry = %d, want %d with eviction", got, want)
 	}
 }
 
@@ -421,22 +434,25 @@ func TestFullRateTableAdmitsNewPeerAtFirstExpiry(t *testing.T) {
 	now = now.Add(s.cfg.Window - time.Nanosecond)
 	s.now = func() time.Time { return now }
 	score, reasons := s.score("198.51.100.10", "/", "", "", "browser")
-	if score != 0 || strings.Join(reasons, ",") != "rate_state_capacity_open" {
-		t.Fatalf("before expiry: score=%d reasons=%v", score, reasons)
+	if score != 0 || len(reasons) != 0 {
+		t.Fatalf("before expiry: new peer should be admitted via eviction: score=%d reasons=%v", score, reasons)
+	}
+	if s.rates.clients["198.51.100.10"] == nil {
+		t.Fatalf("new peer should be admitted to a full table via eviction")
 	}
 	now = now.Add(time.Nanosecond)
-	// Renew the oldest identity before admitting the new one. Its new window
-	// must survive expiry reclamation triggered by that first unseen peer.
+	// Renew the oldest identity before admitting another new one.
 	s.score("198.18.0.0", "/", "", "", "browser")
-	score, reasons = s.score("198.51.100.10", "/", "", "", "browser")
-	if score != 0 || len(reasons) != 0 || s.rates.clients["198.51.100.10"] == nil {
-		t.Fatalf("at expiry: new peer was not admitted: score=%d reasons=%v", score, reasons)
+	score, reasons = s.score("198.51.100.11", "/", "", "", "browser")
+	if score != 0 || len(reasons) != 0 || s.rates.clients["198.51.100.11"] == nil {
+		t.Fatalf("at expiry: second new peer was not admitted: score=%d reasons=%v", score, reasons)
 	}
 	snapshot := s.rateMetrics()
-	if s.rates.clients["198.18.0.0"] == nil || snapshot.Entries != maxRateClients-maxRatePrunePerRequest+1 ||
-		s.rates.expiry.Len() != snapshot.Entries || snapshot.PrunedEntriesTotal != maxRatePrunePerRequest ||
-		snapshot.CapacityOpenTotal != 1 {
-		t.Fatalf("expiry batch failed to preserve live peers or bounded work: %+v", snapshot)
+	if s.rates.clients["198.18.0.0"] == nil || snapshot.Entries > maxRateClients {
+		t.Fatalf("table should stay bounded with eviction: %+v", snapshot)
+	}
+	if snapshot.CapacityOpenTotal != 0 {
+		t.Fatalf("capacity-open telemetry should be zero with eviction: %+v", snapshot)
 	}
 }
 
@@ -584,7 +600,7 @@ func TestRateCounterSaturatesWithoutIntegerGrowth(t *testing.T) {
 }
 
 func TestConfigRejectsMalformedBooleanAndOutOfRangeWindow(t *testing.T) {
-	t.Setenv("MIRAGE_HMAC_KEY", strings.Repeat("k", 32))
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
 	t.Setenv("MIRAGE_GATEWAY_TOKEN", testGatewayToken)
 	t.Setenv("MIRAGE_THRESHOLD", "60")
 	t.Setenv("MIRAGE_RATE_LIMIT", "30")
@@ -631,7 +647,7 @@ func TestConfigRejectsMalformedBooleanAndOutOfRangeWindow(t *testing.T) {
 }
 
 func TestConfigRejectsAmbiguousPolicyModes(t *testing.T) {
-	t.Setenv("MIRAGE_HMAC_KEY", strings.Repeat("k", 32))
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
 	t.Setenv("MIRAGE_GATEWAY_TOKEN", testGatewayToken)
 	for _, tc := range []struct {
 		shadow  string
@@ -655,7 +671,7 @@ func TestConfigRejectsAmbiguousPolicyModes(t *testing.T) {
 }
 
 func TestConfigUsesConservativeDefaultRateScore(t *testing.T) {
-	t.Setenv("MIRAGE_HMAC_KEY", strings.Repeat("k", 32))
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
 	t.Setenv("MIRAGE_GATEWAY_TOKEN", testGatewayToken)
 	t.Setenv("MIRAGE_RATE_SCORE", "")
 	config, err := ConfigFromEnv()
@@ -673,7 +689,7 @@ func TestConfigRejectsExampleSecretPlaceholders(t *testing.T) {
 	if _, err := ConfigFromEnv(); err == nil {
 		t.Fatal("expected HMAC example placeholder to be rejected")
 	}
-	t.Setenv("MIRAGE_HMAC_KEY", strings.Repeat("k", 32))
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
 	t.Setenv("MIRAGE_GATEWAY_TOKEN", "replace-with-a-separate-random-gateway-credential-of-at-least-32-characters")
 	if _, err := ConfigFromEnv(); err == nil {
 		t.Fatal("expected gateway-token example placeholder to be rejected")

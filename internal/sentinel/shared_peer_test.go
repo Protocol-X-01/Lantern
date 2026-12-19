@@ -7,13 +7,12 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 )
 
 func TestSharedPeerJourneyCalibration(t *testing.T) {
-	t.Setenv("MIRAGE_HMAC_KEY", strings.Repeat("k", 32))
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
 	t.Setenv("MIRAGE_GATEWAY_TOKEN", testGatewayToken)
 	t.Setenv("MIRAGE_BUILD_ID", "")
 	t.Setenv("MIRAGE_SHADOW", "true")

@@ -1,7 +1,6 @@
 package secret
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -11,7 +10,7 @@ func TestRequireRejectsUnsafeExampleValues(t *testing.T) {
 			t.Fatalf("Require(%q) unexpectedly accepted an unsafe value", value)
 		}
 	}
-	if err := Require("MIRAGE_TEST_SECRET", strings.Repeat("a", 32)); err != nil {
+	if err := Require("MIRAGE_TEST_SECRET", "secure-token-0123456789abcdef0123456789"); err != nil {
 		t.Fatalf("Require() rejected a valid test secret: %v", err)
 	}
 }

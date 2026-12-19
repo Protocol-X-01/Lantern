@@ -28,11 +28,25 @@ func (t *rateTable) observe(client string, now time.Time, window time.Duration, 
 		if len(t.clients) >= maxRateClients {
 			pruned = t.reclaim(now)
 			if len(t.clients) >= maxRateClients {
-				return false, false, pruned
+				// Table is full and no entries could be reclaimed. Evict the
+				// oldest tracked client (front of the expiry list) to make room
+				// for the new one, keeping the table bounded without letting a
+				// new client bypass rate scoring entirely.
+				if entry := t.expiry.Front(); entry != nil {
+					b := entry.Value.(*bucket)
+					delete(t.clients, b.client)
+					t.expiry.Remove(entry)
+				}
+				entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
+				t.clients[client] = entry
+			} else {
+				entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
+				t.clients[client] = entry
 			}
+		} else {
+			entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
+			t.clients[client] = entry
 		}
-		entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
-		t.clients[client] = entry
 	}
 	b := entry.Value.(*bucket)
 	if !now.Before(b.end) {

@@ -33,6 +33,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
+    user: "101:101"
     networks: [sentinel_control, protected_origin, deception_origin, gateway_ingress]
     mem_limit: 96m
     cpus: 0.75
@@ -73,6 +74,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
+    user: "101:101"
     # Docker's host-port publishing needs a non-internal attachment on this
     # local engine. Keep the core path on the dedicated internal network, and
     # apply production egress controls outside this Compose-only topology.
@@ -147,6 +149,7 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
+    user: "101:101"
     networks: [deception_origin]
     mem_limit: 64m
     cpus: 0.25

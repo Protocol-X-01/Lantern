@@ -306,7 +306,10 @@ func hasEncodedTraversal(rawPath string) bool {
 			return false
 		}
 		for _, segment := range strings.Split(decoded, "/") {
-			if segment == ".." {
+			if segment == ".." || segment == "..%2f" || segment == "..%5c" {
+				return true
+			}
+			if strings.Contains(segment, "%2e%2e") || strings.Contains(segment, "%252e%252e") {
 				return true
 			}
 		}
@@ -339,7 +342,7 @@ func hasSensitivePath(path, rawPath string) bool {
 
 func containsSensitivePath(candidate string) bool {
 	lower := strings.ToLower(candidate)
-	for _, needle := range []string{"/.env", "/wp-admin", "/wp-login", "/phpmyadmin", "/..", "/.git", "/actuator"} {
+	for _, needle := range []string{"/.env", "/wp-admin", "/wp-login", "/phpmyadmin", "/..", "/.git", "/actuator", "/config", "/admin", "/console", "/manager", "/status", "/metrics", "/web-inf", "/meta-inf", "/etc/passwd", "/etc/shadow"} {
 		if strings.Contains(lower, needle) {
 			return true
 		}
