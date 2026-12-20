@@ -2,6 +2,7 @@ package sentinel
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mirage/internal/secret"
 )
 
 const testGatewayToken = "gateway-test-token-012345678901234567890"
@@ -596,6 +599,34 @@ func TestRateCounterSaturatesWithoutIntegerGrowth(t *testing.T) {
 	_, _ = s.score("192.0.2.9", "/", "", "", "browser", 0)
 	if got := b.count; got != int(^uint(0)>>1) {
 		t.Fatalf("counter unexpectedly changed: %d", got)
+	}
+}
+
+func TestConfigValidatesEncryptedGatewayToken(t *testing.T) {
+	t.Setenv("MIRAGE_HMAC_KEY", "secure-hmac-key-0123456789abcdef0123456789")
+	t.Setenv("MIRAGE_GATEWAY_TOKEN", "")
+	fixture := sha256.Sum256([]byte("Sentinel encrypted gateway configuration test"))
+	key := fmt.Sprintf("%x", fixture[:16])
+	t.Setenv("MIRAGE_TOKEN_KEY", key)
+	t.Setenv("MIRAGE_ENCRYPTED_GATEWAY_TOKEN", testGatewayToken)
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Fatal("expected plaintext to be rejected in the ciphertext setting")
+	}
+
+	for _, token := range []string{testGatewayToken, ""} {
+		ciphertext, err := secret.Encrypt([]byte(key), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MIRAGE_ENCRYPTED_GATEWAY_TOKEN", ciphertext)
+		config, err := ConfigFromEnv()
+		if token == "" {
+			if err == nil {
+				t.Fatal("expected encrypted empty credential to be rejected")
+			}
+		} else if err != nil || config.GatewayToken != testGatewayToken {
+			t.Fatalf("expected valid encrypted gateway credential to load: %v", err)
+		}
 	}
 }
 

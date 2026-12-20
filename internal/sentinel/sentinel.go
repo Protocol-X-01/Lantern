@@ -36,8 +36,7 @@ type Config struct {
 
 	// EncryptedGatewayToken, when set, holds an AES-GCM encrypted gateway
 	// token produced by secret.Encrypt. Decrypted at startup using the key
-	// from MIRAGE_TOKEN_KEY so the token is never stored in plaintext at
-	// rest. When empty, MIRAGE_GATEWAY_TOKEN (plaintext) is used instead.
+	// from MIRAGE_TOKEN_KEY. When empty, MIRAGE_GATEWAY_TOKEN is used instead.
 	EncryptedGatewayToken string
 }
 
@@ -469,6 +468,9 @@ func ConfigFromEnv() (Config, error) {
 	tokenKey := os.Getenv("MIRAGE_TOKEN_KEY")
 	var decryptedToken string
 	if encryptedGatewayToken != "" {
+		if !strings.HasPrefix(encryptedGatewayToken, "enc:") {
+			return Config{}, fmt.Errorf("MIRAGE_ENCRYPTED_GATEWAY_TOKEN must contain an encrypted value")
+		}
 		if tokenKey == "" {
 			return Config{}, fmt.Errorf("MIRAGE_TOKEN_KEY is required when MIRAGE_ENCRYPTED_GATEWAY_TOKEN is set")
 		}
@@ -484,10 +486,10 @@ func ConfigFromEnv() (Config, error) {
 		}
 		decryptedToken = decrypted
 	} else {
-		if err := secret.Require("MIRAGE_GATEWAY_TOKEN", gatewayToken); err != nil {
-			return Config{}, err
-		}
 		decryptedToken = gatewayToken
+	}
+	if err := secret.Require("MIRAGE_GATEWAY_TOKEN", decryptedToken); err != nil {
+		return Config{}, err
 	}
 	buildID, err := envAuditIdentifier("MIRAGE_BUILD_ID", "local-unversioned")
 	if err != nil {

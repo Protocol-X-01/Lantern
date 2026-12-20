@@ -56,6 +56,8 @@ For an existing installation, add an independently generated `MIRAGE_LABYRINTH_T
 
 Docker builds exclude `.env` and other local runtime artifacts through `.dockerignore`. Keep secrets out of all build arguments, Dockerfiles, source files, and image layers. The currently validated NGINX, Go-builder, and distroless-runtime images are pinned by immutable digest; update a tag and digest together only after a controlled rebuild, scan, and regression run.
 
+Sentinel can decrypt an AES-256-GCM credential at startup when launched with `MIRAGE_ENCRYPTED_GATEWAY_TOKEN` and `MIRAGE_TOKEN_KEY`. The bundled Compose deployment still expects `MIRAGE_GATEWAY_TOKEN` because the gateway and protected origin need the same credential. The proxy enforces a 64 KiB request-body cap. Sentinel's separate large-body score applies above 1 MiB when a deployment supplies that size as trusted metadata.
+
 To return to shadow, set `MIRAGE_SHADOW=true` and `MIRAGE_ENFORCE=false`
 and run `docker compose up --wait --no-deps --force-recreate sentinel` again. Use `docker compose down` to stop
 and remove the demo containers. Demo receipts are held in memory.
@@ -105,6 +107,6 @@ This is a prototype gateway, not a mature WAF or substitute for authentication, 
 
 ![Copyright](assets/copyright.svg)
 
-Copyright 2026 Protocol-X. All rights reserved.
+Copyright 2026 Protocol-X.
 
-No license is granted to use, copy, modify, or distribute this software or any part of it without a separate written agreement from Protocol-X.
+You may use this project free of charge. Copying the code, modifying the project, redistributing it, sublicensing it, or selling copies requires prior written permission from Protocol-X. See the [license terms](LICENSE).
