@@ -208,7 +208,7 @@ func TestAmbiguousFramingEscalatesAndDeniesUnsafeBody(t *testing.T) {
 	r.Header.Set("X-Mirage-Method", http.MethodPost)
 	r.Header.Set("X-Mirage-Client", "192.0.2.42")
 	r.Header.Set("X-Mirage-URI", "/.env")
-	r.Header.Set("X-Mirage-Content-Length", "4")
+	r.Header.Set("X-Mirage-Client-Content-Length", "4")
 	r.Header.Set("X-Mirage-Transfer-Encoding", "chunked")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)

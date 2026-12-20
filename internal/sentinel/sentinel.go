@@ -154,7 +154,7 @@ func (s *Sentinel) auth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	score, reasons := s.score(client, path, rawPath, query, ua, bodySize)
-	if fn, fr := framingScore(r.Header.Get("X-Mirage-Content-Length"), r.Header.Get("X-Mirage-Transfer-Encoding")); fn > 0 {
+	if fn, fr := framingScore(r.Header.Get("X-Mirage-Client-Content-Length"), r.Header.Get("X-Mirage-Transfer-Encoding")); fn > 0 {
 		score += fn
 		reasons = append(reasons, fr...)
 		if score > 100 {
@@ -321,10 +321,11 @@ func (s *Sentinel) score(client, path, rawPath, query, ua string, bodySize int) 
 }
 
 // framingScore scores request-framing anomalies that hide or conflict about
-// body size. Chunked transfer encoding carries no Content-Length, so it
-// bypasses Content-Length-based upload scoring; a request carrying both
-// Content-Length and Transfer-Encoding is a classic request-smuggling
-// precursor. Both signals stay below the default threshold on their own.
+// body size, using the client's original framing as observed at the edge.
+// Chunked transfer encoding carries no Content-Length, so it bypasses
+// Content-Length-based upload scoring; a request carrying both Content-Length
+// and Transfer-Encoding is a classic request-smuggling precursor. Both
+// signals stay below the default threshold on their own.
 func framingScore(contentLength, transferEncoding string) (int, []string) {
 	te := strings.ToLower(strings.TrimSpace(transferEncoding))
 	cl := strings.TrimSpace(contentLength)
