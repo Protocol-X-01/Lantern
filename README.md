@@ -28,16 +28,15 @@ The default port is 8088. Set `MIRAGE_PORT` in `.env` and use that port in
 the examples if another service already uses it.
 
 ```sh
-umask 077
-cp -n .env.example .env
-sed -i "s/replace-with-at-least-32-random-characters/$(openssl rand -hex 32)/; s/replace-with-a-separate-random-gateway-credential-of-at-least-32-characters/$(openssl rand -hex 32)/; s/replace-with-a-separate-random-ingress-credential-of-at-least-32-characters/$(openssl rand -hex 32)/; s/replace-with-a-separate-random-labyrinth-credential-of-at-least-32-characters/$(openssl rand -hex 32)/" .env
-chmod 600 .env
+bash scripts/bootstrap-env.sh
 docker compose config --quiet
 docker compose up --build --wait
 curl -i http://127.0.0.1:8088/
 ```
 
 The gateway binds to loopback only. Visit `http://127.0.0.1:8088/journey` to submit a dummy payment-status request and check its status. The browser uses the receipt credential in memory without displaying it. API clients receive `reference` and `receipt_token` on submission, then send `Authorization: Bearer <receipt_token>` when querying that reference. A missing or incorrect receipt receives the same HTTP 404 as an unknown reference. The origin stores only a digest of the token. The volatile store holds up to 4,096 records and evicts its oldest record at capacity. Sentinel writes JSON events. Run the first command in one terminal and the second in another.
+To stream Sentinel audit logs into Elastic/OpenSearch (`ecs`), `ocsf`, or Splunk (`splunk-hec`), pipe logs through `python3 scripts/audit-to-siem.py --format ecs`.
+For production deployment behind TLS, add your approved public hostname to `$mirage_edge_route` in `deploy/nginx/edge.conf` and `$mirage_valid_host` in `deploy/nginx/default.conf`, and point `@mirage_protected` to your upstream application service.
 
 ```sh
 docker compose logs -f sentinel
