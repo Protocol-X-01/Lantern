@@ -17,5 +17,4 @@
   <!-- Text -->
   <text x="140" y="110" fill="#ffffff" font-family="monospace" font-size="22" font-weight="bold">© 2026 Protocol-X</text>
   <text x="140" y="145" fill="#00ff88" font-family="monospace" font-size="16">Free to use. See LICENSE.</text>
-  <text x="140" y="172" fill="#ff4444" font-family="monospace" font-size="14">No license granted.</text>
 </svg>

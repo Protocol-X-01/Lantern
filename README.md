@@ -105,7 +105,7 @@ This is a prototype gateway, not a mature WAF or substitute for authentication, 
 
 ## Copyright
 
-![Copyright](assets/copyright.svg)
+[![Copyright 2026 Protocol-X. Free to use. Read the license.](assets/copyright.png)](LICENSE)
 
 Copyright 2026 Protocol-X.
 
