@@ -18,6 +18,8 @@ type bucket struct {
 // rateTable is a bounded, LRU-style rate identity table. When the table is
 // full, expired entries are reclaimed first; if still full, the oldest tracked
 // client is evicted and moved to the ban list so it cannot restart at count 0.
+// The bound holds for returning ban-list peers too: a restore makes room the
+// same way a new identity does, so returns cannot grow the table past capacity.
 type rateTable struct {
 	clients  map[string]*list.Element
 	expiry   list.List
@@ -37,30 +39,15 @@ func (t *rateTable) observe(client string, now time.Time, window time.Duration, 
 			// by one so the returning peer is already rate-scored on arrival.
 			b.count = min(b.count+1, limit+1)
 			b.end = now.Add(window)
-			t.expiry.MoveToBack(banEntry)
-			t.clients[client] = banEntry
 			delete(t.banList, client)
 			t.banOrder.Remove(banEntry)
-			entry = banEntry
-		} else if len(t.clients) >= maxRateClients {
-			pruned = t.reclaim(now)
-			if len(t.clients) >= maxRateClients {
-				// Table is full and no entries could be reclaimed. Evict the
-				// oldest tracked client (front of the expiry list) and move it
-				// to the ban list so it cannot restart at count 0.
-				if entry := t.expiry.Front(); entry != nil {
-					b := entry.Value.(*bucket)
-					delete(t.clients, b.client)
-					t.expiry.Remove(entry)
-					t.addToBanList(b.client, b.count)
-				}
-				entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
-				t.clients[client] = entry
-			} else {
-				entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
-				t.clients[client] = entry
-			}
+			pruned = t.makeRoom(now)
+			entry = t.expiry.PushBack(b)
+			t.clients[client] = entry
 		} else {
+			if len(t.clients) >= maxRateClients {
+				pruned = t.makeRoom(now)
+			}
 			entry = t.expiry.PushBack(&bucket{client: client, end: now.Add(window)})
 			t.clients[client] = entry
 		}
@@ -107,6 +94,22 @@ func (t *rateTable) addToBanList(client string, count int) {
 	}
 	entry := t.banOrder.PushBack(&bucket{client: client, end: time.Time{}, count: count})
 	t.banList[client] = entry
+}
+
+// makeRoom reclaims expired entries and, if the table is still full, evicts
+// the oldest tracked client (front of the expiry list) to the ban list so it
+// cannot restart at count 0. Returns the number of expired entries pruned.
+func (t *rateTable) makeRoom(now time.Time) uint64 {
+	pruned := t.reclaim(now)
+	if len(t.clients) >= maxRateClients {
+		if entry := t.expiry.Front(); entry != nil {
+			b := entry.Value.(*bucket)
+			delete(t.clients, b.client)
+			t.expiry.Remove(entry)
+			t.addToBanList(b.client, b.count)
+		}
+	}
+	return pruned
 }
 
 func (t *rateTable) reclaim(now time.Time) uint64 {

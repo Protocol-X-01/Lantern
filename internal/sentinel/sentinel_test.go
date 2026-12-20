@@ -157,6 +157,72 @@ func TestUnsafeOrBodyBearingThresholdRequestDoesNotReachDeception(t *testing.T) 
 	}
 }
 
+func TestFramingScoreSignals(t *testing.T) {
+	for _, tc := range []struct {
+		name, cl, te string
+		want         int
+		reason       string
+	}{
+		{name: "plain", cl: "12", te: "", want: 0},
+		{name: "chunked", cl: "", te: "chunked", want: 10, reason: "chunked_upload"},
+		{name: "chunked_case", cl: "", te: "Chunked", want: 10, reason: "chunked_upload"},
+		{name: "ambiguous", cl: "4", te: "chunked", want: 35, reason: "ambiguous_framing_headers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, reasons := framingScore(tc.cl, tc.te)
+			if n != tc.want {
+				t.Fatalf("framingScore(%q,%q) = %d, want %d", tc.cl, tc.te, n, tc.want)
+			}
+			if tc.want > 0 && (len(reasons) != 1 || reasons[0] != tc.reason) {
+				t.Fatalf("framingScore reasons = %v, want [%s]", reasons, tc.reason)
+			}
+		})
+	}
+}
+
+func TestChunkedUploadIsScoredWithoutContentLength(t *testing.T) {
+	s := testSentinel()
+	var out bytes.Buffer
+	s.logger = log.New(&out, "", 0)
+	r := authTestRequest()
+	r.Header.Set("X-Mirage-Client", "192.0.2.41")
+	r.Header.Set("X-Mirage-URI", "/")
+	r.Header.Set("X-Mirage-Transfer-Encoding", "chunked")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if got := w.Header().Get("X-Mirage-Score"); got != "10" {
+		t.Fatalf("chunked upload score = %s, want 10", got)
+	}
+	if !strings.Contains(out.String(), `"chunked_upload"`) {
+		t.Fatalf("missing chunked_upload telemetry: %s", out.String())
+	}
+}
+
+func TestAmbiguousFramingEscalatesAndDeniesUnsafeBody(t *testing.T) {
+	s := testSentinel()
+	s.cfg.Shadow = false
+	s.cfg.Enforce = true
+	var out bytes.Buffer
+	s.logger = log.New(&out, "", 0)
+	r := authTestRequest()
+	r.Header.Set("X-Mirage-Method", http.MethodPost)
+	r.Header.Set("X-Mirage-Client", "192.0.2.42")
+	r.Header.Set("X-Mirage-URI", "/.env")
+	r.Header.Set("X-Mirage-Content-Length", "4")
+	r.Header.Set("X-Mirage-Transfer-Encoding", "chunked")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if got := w.Header().Get("X-Mirage-Score"); got != "70" {
+		t.Fatalf("ambiguous framing + sensitive path score = %s, want 70", got)
+	}
+	if w.Code != http.StatusForbidden || w.Header().Get("X-Mirage-Decision") != "deny" {
+		t.Fatalf("ambiguous threshold request result = %d decision=%q, want 403/deny", w.Code, w.Header().Get("X-Mirage-Decision"))
+	}
+	if !strings.Contains(out.String(), `"ambiguous_framing_headers"`) {
+		t.Fatalf("missing ambiguous framing telemetry: %s", out.String())
+	}
+}
+
 func TestUnsafeThresholdRequestRemainsObservableInShadowMode(t *testing.T) {
 	s := testSentinel()
 	var out bytes.Buffer
@@ -488,7 +554,7 @@ func TestRateMetricsAreAuthorizedAndExcludeRawAddresses(t *testing.T) {
 		"mirage_sentinel_rate_threshold_total 1",
 		"mirage_sentinel_telemetry_write_failures_total 0",
 		"mirage_sentinel_policy_info{build_id=\"local-unversioned\",policy_id=\"sha256-",
-		"policy_schema_version=\"mirage-policy-schema-v2\"",
+		"policy_schema_version=\"mirage-policy-schema-v3\"",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("metrics missing %q: %s", expected, body)

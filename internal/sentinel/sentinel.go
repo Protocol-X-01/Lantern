@@ -55,7 +55,7 @@ var actionLabels = [actionCount]string{"allow", "deceive", "deny"}
 // must change whenever scoring signals, weights, decoding behavior, or routing
 // eligibility semantics change, making policy identity meaningful across
 // reviewed builds without exposing source or secrets in telemetry.
-const policySchemaVersion = "mirage-policy-schema-v2"
+const policySchemaVersion = "mirage-policy-schema-v3"
 
 type Sentinel struct {
 	cfg                    Config
@@ -154,6 +154,13 @@ func (s *Sentinel) auth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	score, reasons := s.score(client, path, rawPath, query, ua, bodySize)
+	if fn, fr := framingScore(r.Header.Get("X-Mirage-Content-Length"), r.Header.Get("X-Mirage-Transfer-Encoding")); fn > 0 {
+		score += fn
+		reasons = append(reasons, fr...)
+		if score > 100 {
+			score = 100
+		}
+	}
 	threshold := score >= s.cfg.Threshold
 	would := actionAllow
 	deceptionEligible := eligibleForDeception(
@@ -311,6 +318,23 @@ func (s *Sentinel) score(client, path, rawPath, query, ua string, bodySize int) 
 		n = 100
 	}
 	return n, reasons
+}
+
+// framingScore scores request-framing anomalies that hide or conflict about
+// body size. Chunked transfer encoding carries no Content-Length, so it
+// bypasses Content-Length-based upload scoring; a request carrying both
+// Content-Length and Transfer-Encoding is a classic request-smuggling
+// precursor. Both signals stay below the default threshold on their own.
+func framingScore(contentLength, transferEncoding string) (int, []string) {
+	te := strings.ToLower(strings.TrimSpace(transferEncoding))
+	cl := strings.TrimSpace(contentLength)
+	if te != "" && cl != "" {
+		return 35, []string{"ambiguous_framing_headers"}
+	}
+	if te != "" {
+		return 10, []string{"chunked_upload"}
+	}
+	return 0, nil
 }
 
 func hasEncodedTraversal(rawPath string) bool {

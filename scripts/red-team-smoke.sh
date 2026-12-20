@@ -155,7 +155,7 @@ assert_audit_correlation() {
     sentinel_logs=$(docker compose logs --no-color --since "$since" sentinel || true)
     if grep -F "request_id=$request_id " <<<"$edge_logs" | grep -Fq 'method=GET path_class=root status=200' && \
       grep -F "request_id=$request_id " <<<"$core_logs" | grep -Fq 'method=GET path_class=root status=200 decision=allow upstream_status=200' && \
-      grep -F "\"request_id\":\"$request_id\"" <<<"$sentinel_logs" | grep -Fq '"policy_schema_version":"mirage-policy-schema-v2"'; then
+      grep -F "\"request_id\":\"$request_id\"" <<<"$sentinel_logs" | grep -Fq '"policy_schema_version":"mirage-policy-schema-v3"'; then
       if grep -Fq "$private_marker" <<<"$edge_logs$core_logs$sentinel_logs" || grep -Fq "$supplied_id" <<<"$edge_logs$core_logs$sentinel_logs"; then
         echo 'A raw query marker or client-supplied correlation ID reached retained proxy/audit logs.' >&2
         return 1
@@ -259,6 +259,23 @@ ambiguous=(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nTransfer
 require(raw_status(ambiguous) == 400, "ambiguous framing")
 print("PASS conflicting content-length and transfer-encoding framing is rejected")
 PY
+
+log_since=$(sentinel_log_mark)
+python3 - "$base" <<'PY'
+import socket, sys
+base = sys.argv[1]
+chunked=(b"GET / HTTP/1.1\r\nHost: localhost\r\nUser-Agent: Mozilla/5.0\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n")
+with socket.create_connection(("127.0.0.1", int(base.rsplit(":",1)[1])),timeout=3) as sock:
+    sock.sendall(chunked)
+    sock.settimeout(3)
+    data=sock.recv(512)
+status=int(data.split(b" ",2)[1])
+if status != 200:
+    raise SystemExit(f"chunked read request status {status}, want 200")
+print("PASS chunked-framed read request is served")
+PY
+assert_sentinel_event "$log_since" '"score":10,"reasons":["chunked_upload"],"decision":"allow"'
+echo 'PASS chunked upload framing is scored even without a Content-Length'
 
 code=$(curl -sS -A 'Mozilla/5.0' -o "$body" -w '%{http_code}' "$base/wp-admin/")
 [[ "$code" == 404 ]]

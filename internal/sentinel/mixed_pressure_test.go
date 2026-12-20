@@ -1,6 +1,7 @@
 package sentinel
 
 import (
+	"container/list"
 	"fmt"
 	"testing"
 	"time"
@@ -119,6 +120,61 @@ func TestEvictedPeerRestoresCountOnReturn(t *testing.T) {
 	}
 	if _, exists := s.rates.clients[established]; !exists {
 		t.Fatal("evicted peer should be back in rate table after return")
+	}
+}
+
+func TestRestoredBanEntryExpiresAndIsReclaimable(t *testing.T) {
+	rt := rateTable{clients: make(map[string]*list.Element)}
+	now := time.Unix(0, 0)
+	window := time.Minute
+	for i := 0; i < maxRateClients; i++ {
+		rt.observe(fmt.Sprintf("10.0.%d.%d", i/256, i%256), now, window, 2)
+	}
+	victim := "10.0.0.0"
+	rt.observe("10.99.0.1", now, window, 2)
+	if _, ok := rt.banList[victim]; !ok {
+		t.Fatal("oldest peer should have been evicted to the ban list")
+	}
+
+	// Returning peer must be linked into the expiry list, not left dangling
+	// outside it where it could never expire or be reclaimed.
+	rt.observe(victim, now, window, 2)
+	if rt.expiry.Len() != len(rt.clients) {
+		t.Fatalf("restored entry must be linked into expiry list: expiry=%d clients=%d", rt.expiry.Len(), len(rt.clients))
+	}
+	later := now.Add(window + time.Second)
+	for rt.reclaim(later) > 0 {
+	}
+	if _, ok := rt.clients[victim]; ok {
+		t.Fatal("restored ban entry must expire and be reclaimable after its window")
+	}
+	if rt.expiry.Len() != len(rt.clients) {
+		t.Fatalf("expiry list and client map diverged after reclaim: expiry=%d clients=%d", rt.expiry.Len(), len(rt.clients))
+	}
+}
+
+func TestBanReturnKeepsTableBounded(t *testing.T) {
+	rt := rateTable{clients: make(map[string]*list.Element)}
+	now := time.Unix(0, 0)
+	window := time.Minute
+	for i := 0; i < maxRateClients; i++ {
+		rt.observe(fmt.Sprintf("10.1.%d.%d", i/256, i%256), now, window, 2)
+	}
+	for i := 0; i < 8; i++ {
+		rt.observe(fmt.Sprintf("10.99.0.%d", i), now, window, 2)
+	}
+	for i := 0; i < 8; i++ {
+		peer := fmt.Sprintf("10.1.0.%d", i)
+		if _, ok := rt.banList[peer]; !ok {
+			t.Fatalf("peer %s should be in the ban list before return", peer)
+		}
+		rt.observe(peer, now, window, 2)
+		if len(rt.clients) > maxRateClients {
+			t.Fatalf("ban return grew table past bound: %d > %d", len(rt.clients), maxRateClients)
+		}
+	}
+	if rt.expiry.Len() != len(rt.clients) {
+		t.Fatalf("expiry list and client map diverged: expiry=%d clients=%d", rt.expiry.Len(), len(rt.clients))
 	}
 }
 
