@@ -29,7 +29,12 @@ services:
       labyrinth:
         condition: service_started
     read_only: true
-    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    # The unprivileged NGINX entrypoint renders templates and creates PID and
+    # temporary files as the runtime user.
+    tmpfs: &nginx_runtime_tmpfs
+      - /tmp:mode=0700,uid=101,gid=101
+      - /run:mode=0700,uid=101,gid=101
+      - /etc/nginx/conf.d:mode=0700,uid=101,gid=101
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
@@ -70,7 +75,7 @@ services:
       gateway:
         condition: service_started
     read_only: true
-    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    tmpfs: *nginx_runtime_tmpfs
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
@@ -145,7 +150,7 @@ services:
       MIRAGE_REQUIRED_SECRETS: "MIRAGE_LABYRINTH_TOKEN"
       NGINX_ENVSUBST_FILTER: ^MIRAGE_LABYRINTH_TOKEN$
     read_only: true
-    tmpfs: [/tmp, /run, /etc/nginx/conf.d]
+    tmpfs: *nginx_runtime_tmpfs
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
