@@ -289,7 +289,7 @@ func (s *Sentinel) score(client, path, rawPath, query, ua string, bodySize int) 
 		add(25, "automation_or_missing_user_agent")
 	}
 	// Large uploads are common in exfiltration and destructive attacks.
-	if bodySize > 1<<20 { // 1 MiB
+	if bodySize >= 1<<20 { // 1 MiB or larger
 		add(25, "large_body_upload")
 	}
 	s.mu.Lock()

@@ -78,20 +78,31 @@ func (t *rateTable) observe(client string, now time.Time, window time.Duration, 
 }
 
 // addToBanList records an evicted client's last count so it can be restored
-// if it returns. The ban list is bounded; when full, the oldest entry is
-// dropped to keep memory bounded.
+// if it returns. The ban list is bounded; when full, the lowest-count entry
+// (oldest on ties) is dropped so a low-count peer flood cannot flush repeat
+// offenders.
 func (t *rateTable) addToBanList(client string, count int) {
 	if t.banList == nil {
 		t.banList = make(map[string]*list.Element)
 	}
-	if _, exists := t.banList[client]; exists {
+	if existing, exists := t.banList[client]; exists {
+		b := existing.Value.(*bucket)
+		if count > b.count {
+			b.count = count
+		}
 		return
 	}
 	if len(t.banList) >= maxBanListClients {
-		if front := t.banOrder.Front(); front != nil {
-			old := front.Value.(*bucket)
+		var victim *list.Element
+		for e := t.banOrder.Front(); e != nil; e = e.Next() {
+			if victim == nil || e.Value.(*bucket).count < victim.Value.(*bucket).count {
+				victim = e
+			}
+		}
+		if victim != nil {
+			old := victim.Value.(*bucket)
 			delete(t.banList, old.client)
-			t.banOrder.Remove(front)
+			t.banOrder.Remove(victim)
 		}
 	}
 	entry := t.banOrder.PushBack(&bucket{client: client, end: time.Time{}, count: count})

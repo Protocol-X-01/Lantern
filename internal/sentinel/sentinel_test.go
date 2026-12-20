@@ -838,10 +838,16 @@ func TestLargeBodyUploadIsScored(t *testing.T) {
 		t.Fatalf("large body should score 25: score=%d", score)
 	}
 
-	// Exactly 1 MiB boundary: not over, no signal.
-	score, reasons = s.score("198.51.100.1", "/", "", "", "browser", 1<<20)
+	// Just below 1 MiB boundary: no signal.
+	score, reasons = s.score("198.51.100.1", "/", "", "", "browser", (1<<20)-1)
 	if containsReason(reasons, "large_body_upload") {
-		t.Fatalf("1 MiB body should not trigger large_body_upload: reasons=%v", reasons)
+		t.Fatalf("sub-1 MiB body should not trigger large_body_upload: reasons=%v", reasons)
+	}
+
+	// Exactly 1 MiB boundary: triggers large_body_upload.
+	score, reasons = s.score("198.51.100.1", "/", "", "", "browser", 1<<20)
+	if !containsReason(reasons, "large_body_upload") {
+		t.Fatalf("1 MiB body should trigger large_body_upload: reasons=%v", reasons)
 	}
 }
 

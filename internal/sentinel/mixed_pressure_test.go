@@ -121,3 +121,31 @@ func TestEvictedPeerRestoresCountOnReturn(t *testing.T) {
 		t.Fatal("evicted peer should be back in rate table after return")
 	}
 }
+
+func TestBanListFloodDoesNotEvictHighCountOffender(t *testing.T) {
+	cfg := Config{
+		Threshold: 60, Shadow: true, Limit: 5, RateScore: 25, Window: time.Minute,
+		Key: []byte("secure-hmac-key-0123456789abcdef0123456789"), GatewayToken: testGatewayToken,
+	}
+	s := newSentinel(cfg, nil)
+	start := time.Unix(0, 0)
+	s.now = func() time.Time { return start }
+
+	offender := "198.51.100.99"
+	for range cfg.Limit + 1 {
+		_, _ = s.score(offender, "/", "", "", "browser", 0)
+	}
+
+	// Churn through table + full ban-list capacity with single-request peers (count=1).
+	// Count-aware ban-list eviction must preserve the high-count offender.
+	const churn = maxRateClients + maxBanListClients + 200
+	for i := 0; i < churn; i++ {
+		peer := fmt.Sprintf("2001:db8:1::%x", i)
+		_, _ = s.score(peer, "/", "", "", "browser", 0)
+	}
+
+	score, reasons := s.score(offender, "/", "", "", "browser", 0)
+	if score < cfg.RateScore {
+		t.Fatalf("offender should retain rate penalty after low-count flood: score=%d reasons=%v", score, reasons)
+	}
+}
