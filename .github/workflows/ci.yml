@@ -61,6 +61,8 @@ jobs:
           python3 scripts/continuity-journey-test.py
           python3 scripts/local-image-archive-test.py
           PYTHONOPTIMIZE=1 python3 scripts/continuity-journey-test.py
+          python3 scripts/audit_to_siem_test.py
+          PYTHONOPTIMIZE=1 python3 scripts/audit_to_siem_test.py
       - name: Validate Compose without displaying secrets
         env:
           MIRAGE_HMAC_KEY: ci-hmac-key-0123456789abcdef0123456789abcdef
