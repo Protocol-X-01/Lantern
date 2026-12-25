@@ -166,7 +166,7 @@ func TestFramingScoreSignals(t *testing.T) {
 		{name: "plain", cl: "12", te: "", want: 0},
 		{name: "chunked", cl: "", te: "chunked", want: 10, reason: "chunked_upload"},
 		{name: "chunked_case", cl: "", te: "Chunked", want: 10, reason: "chunked_upload"},
-		{name: "ambiguous", cl: "4", te: "chunked", want: 35, reason: "ambiguous_framing_headers"},
+		{name: "ambiguous", cl: "4", te: "chunked", want: 60, reason: "ambiguous_framing_headers"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n, reasons := framingScore(tc.cl, tc.te)
@@ -212,8 +212,8 @@ func TestAmbiguousFramingEscalatesAndDeniesUnsafeBody(t *testing.T) {
 	r.Header.Set("X-Mirage-Transfer-Encoding", "chunked")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if got := w.Header().Get("X-Mirage-Score"); got != "70" {
-		t.Fatalf("ambiguous framing + sensitive path score = %s, want 70", got)
+	if got := w.Header().Get("X-Mirage-Score"); got != "95" {
+		t.Fatalf("ambiguous framing + sensitive path score = %s, want 95", got)
 	}
 	if w.Code != http.StatusForbidden || w.Header().Get("X-Mirage-Decision") != "deny" {
 		t.Fatalf("ambiguous threshold request result = %d decision=%q, want 403/deny", w.Code, w.Header().Get("X-Mirage-Decision"))
@@ -254,6 +254,42 @@ func TestFingerprintIsPseudonymousAndStable(t *testing.T) {
 	rotated.cfg.Key = []byte(strings.Repeat("r", 32))
 	if a == rotated.fingerprint("192.0.2.3", "ua") {
 		t.Fatal("key rotation should change the pseudonym")
+	}
+}
+
+func TestLiteralTraversalCrossesThreshold(t *testing.T) {
+	s := testSentinel()
+	s.cfg.Shadow = false
+	s.cfg.Enforce = true
+	r := authTestRequest()
+	r.Header.Set("X-Mirage-Client", "192.0.2.12")
+	r.Header.Set("X-Mirage-URI", "/../../etc/passwd")
+	r.Header.Set("X-Mirage-UA", "browser")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if got := w.Header().Get("X-Mirage-Score"); got != "95" {
+		t.Fatalf("literal traversal score = %s, want 95", got)
+	}
+	if got := w.Header().Get("X-Mirage-Decision"); got != "deceive" {
+		t.Fatalf("literal traversal decision = %s, want deceive", got)
+	}
+}
+
+func TestAmbiguousFramingAloneDeniesInEnforceMode(t *testing.T) {
+	s := testSentinel()
+	s.cfg.Shadow = false
+	s.cfg.Enforce = true
+	r := authTestRequest()
+	r.Header.Set("X-Mirage-Method", http.MethodPost)
+	r.Header.Set("X-Mirage-Client", "192.0.2.13")
+	r.Header.Set("X-Mirage-URI", "/")
+	r.Header.Set("X-Mirage-UA", "browser")
+	r.Header.Set("X-Mirage-Client-Content-Length", "4")
+	r.Header.Set("X-Mirage-Transfer-Encoding", "chunked")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || w.Header().Get("X-Mirage-Decision") != "deny" || w.Header().Get("X-Mirage-Score") != "60" {
+		t.Fatalf("ambiguous framing result = %d score=%s decision=%s", w.Code, w.Header().Get("X-Mirage-Score"), w.Header().Get("X-Mirage-Decision"))
 	}
 }
 

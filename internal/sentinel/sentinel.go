@@ -288,6 +288,8 @@ func (s *Sentinel) score(client, path, rawPath, query, ua string, bodySize int) 
 	}
 	if hasEncodedTraversal(rawPath) {
 		add(60, "encoded_path_probe")
+	} else if hasLiteralTraversal(path, rawPath) {
+		add(60, "path_traversal")
 	}
 	if hasSensitiveQuery(query) {
 		add(35, "sensitive_query_probe")
@@ -330,12 +332,27 @@ func framingScore(contentLength, transferEncoding string) (int, []string) {
 	te := strings.ToLower(strings.TrimSpace(transferEncoding))
 	cl := strings.TrimSpace(contentLength)
 	if te != "" && cl != "" {
-		return 35, []string{"ambiguous_framing_headers"}
+		// At the default threshold on its own. A smuggling precursor must not
+		// wait for a second weak signal before enforcement can deny it.
+		return 60, []string{"ambiguous_framing_headers"}
 	}
 	if te != "" {
 		return 10, []string{"chunked_upload"}
 	}
 	return 0, nil
+}
+
+func hasLiteralTraversal(path, rawPath string) bool {
+	return pathHasDotDot(path) || pathHasDotDot(rawPath)
+}
+
+func pathHasDotDot(value string) bool {
+	for _, segment := range strings.FieldsFunc(value, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if segment == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func hasEncodedTraversal(rawPath string) bool {
