@@ -2,6 +2,21 @@
 
 ![Lantern](docs/assets/lantern-hero.jpg)
 
+![A castle stands above a moat of different animals.](docs/assets/moat.jpg)
+
+The castle is the service. The moat keeps an attack from walking in. A planted credential, a canary file, and a query token are different animals in that water. Any one of them spends that step in Labyrinth or raises the alert. An ordinary caller never presents those values.
+
+```mermaid
+flowchart LR
+  Caller[Caller presents one value]
+  Moat[Moat]
+  Caller --> Moat
+  Moat -->|ordinary value| Real[Real service]
+  Moat -->|planted credential| Dungeon[Labyrinth]
+  Moat -->|canary file| Alert[Rampart alert]
+  Moat -->|retained copy| Record[Keystone record]
+```
+
 **Lantern** is the public name of this gateway. It was published as MIRAGE. The Go module, repository, and `MIRAGE_*` environment variables are unchanged.
 
 **Lantern is a Go-first defensive deception gateway for local evaluation.**
@@ -67,6 +82,7 @@ and remove the demo containers. Demo receipts are held in memory.
 
 ## Policy and privacy
 
+- `MIRAGE_MINEFIELD_SHA256` is an optional comma-separated list of up to 32 SHA-256 digests. Sentinel compares a presented `Authorization` value, `X-Api-Key`, or `access_key` / `api_key` / `token` / `key` / `secret` / `password` query value with that list. A match adds the reason `minefield`. In enforcement, an eligible `GET` or `HEAD` with no body is sent to Labyrinth, and any other matched request is refused. The planted values are not stored or logged. An empty list deploys the same fast path as before. Shadow mode records `would_decide` and does not divert.
 - The default threat policy is shadow mode. Suspicious requests are observed but never diverted. Telemetry records both the effective `decision` and `would_decide`, so operators can estimate diversion impact without routing requests to the decoy. The separate outage policy defaults to `fail_closed`: if Sentinel is unavailable, NGINX returns HTTP 503 with `Retry-After` and `X-Mirage-Outage-Policy: fail_closed`, without forwarding the request to the origin.
 - Set `MIRAGE_OUTAGE_POLICY` to `fail_closed` or `degraded` in `.env`, then recreate the gateway. The gateway rejects any other value at startup. The choice is operator-controlled and does not change automatically. `degraded` returns a static 503 support page. General origin forwarding is never used when Sentinel is unavailable.
 - This Compose demo has one protected origin and one gateway policy. A multi-service deployment needs a separate, reviewed outage posture for each service/server block. The degraded page is a placeholder; a real service must publish an approved alternate journey, not rely on this text.

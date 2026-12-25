@@ -590,7 +590,7 @@ func TestRateMetricsAreAuthorizedAndExcludeRawAddresses(t *testing.T) {
 		"mirage_sentinel_rate_threshold_total 1",
 		"mirage_sentinel_telemetry_write_failures_total 0",
 		"mirage_sentinel_policy_info{build_id=\"local-unversioned\",policy_id=\"sha256-",
-		"policy_schema_version=\"mirage-policy-schema-v3\"",
+		"policy_schema_version=\"mirage-policy-schema-v4\"",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("metrics missing %q: %s", expected, body)

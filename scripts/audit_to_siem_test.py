@@ -24,7 +24,7 @@ SAMPLE = {
     "would_decide": "deny",
     "request_id": "req-42",
     "policy_id": "pol-1",
-    "policy_schema_version": "mirage-policy-schema-v3",
+    "policy_schema_version": "mirage-policy-schema-v4",
     "build_id": "test-build",
 }
 

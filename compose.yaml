@@ -106,6 +106,7 @@ services:
       MIRAGE_RATE_LIMIT: ${MIRAGE_RATE_LIMIT:-30}
       MIRAGE_RATE_SCORE: ${MIRAGE_RATE_SCORE:-25}
       MIRAGE_RATE_WINDOW_SECONDS: ${MIRAGE_RATE_WINDOW_SECONDS:-10}
+      MIRAGE_MINEFIELD_SHA256: ${MIRAGE_MINEFIELD_SHA256:-}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

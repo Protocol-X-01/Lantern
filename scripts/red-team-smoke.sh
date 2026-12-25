@@ -155,7 +155,7 @@ assert_audit_correlation() {
     sentinel_logs=$(docker compose logs --no-color --since "$since" sentinel || true)
     if grep -F "request_id=$request_id " <<<"$edge_logs" | grep -Fq 'method=GET path_class=root status=200' && \
       grep -F "request_id=$request_id " <<<"$core_logs" | grep -Fq 'method=GET path_class=root status=200 decision=allow upstream_status=200' && \
-      grep -F "\"request_id\":\"$request_id\"" <<<"$sentinel_logs" | grep -Fq '"policy_schema_version":"mirage-policy-schema-v3"'; then
+      grep -F "\"request_id\":\"$request_id\"" <<<"$sentinel_logs" | grep -Fq '"policy_schema_version":"mirage-policy-schema-v4"'; then
       if grep -Fq "$private_marker" <<<"$edge_logs$core_logs$sentinel_logs" || grep -Fq "$supplied_id" <<<"$edge_logs$core_logs$sentinel_logs"; then
         echo 'A raw query marker or client-supplied correlation ID reached retained proxy/audit logs.' >&2
         return 1

@@ -33,6 +33,7 @@ type Config struct {
 	Limit        int
 	RateScore    int
 	Window       time.Duration
+	Mines        [][32]byte
 
 	// EncryptedGatewayToken, when set, holds an AES-GCM encrypted gateway
 	// token produced by secret.Encrypt. Decrypted at startup using the key
@@ -55,7 +56,7 @@ var actionLabels = [actionCount]string{"allow", "deceive", "deny"}
 // must change whenever scoring signals, weights, decoding behavior, or routing
 // eligibility semantics change, making policy identity meaningful across
 // reviewed builds without exposing source or secrets in telemetry.
-const policySchemaVersion = "mirage-policy-schema-v3"
+const policySchemaVersion = "mirage-policy-schema-v4"
 
 type Sentinel struct {
 	cfg                    Config
@@ -174,6 +175,18 @@ func (s *Sentinel) auth(w http.ResponseWriter, r *http.Request) {
 		if deceptionEligible {
 			would = actionDeceive
 		} else {
+			reasons = append(reasons, "unsafe_method_or_body_no_deception")
+			would = actionDeny
+		}
+	}
+	if mineHit(s.cfg.Mines, mineCandidates(r.Header.Get("X-Mirage-Presented"), r.Header.Get("X-Mirage-Presented-Key"), query)) {
+		reasons = append(reasons, "minefield")
+		if fp == "" {
+			fp = s.fingerprint(client, ua)
+		}
+		if deceptionEligible {
+			would = actionDeceive
+		} else if would != actionDeny {
 			reasons = append(reasons, "unsafe_method_or_body_no_deception")
 			would = actionDeny
 		}
@@ -432,7 +445,7 @@ func (s *Sentinel) fingerprint(client, ua string) string {
 }
 
 func policyID(c Config) string {
-	material := fmt.Sprintf("policy_schema_version=%s;threshold=%d;shadow=%t;enforce=%t;limit=%d;rate_score=%d;window_ns=%d", policySchemaVersion, c.Threshold, c.Shadow, c.Enforce, c.Limit, c.RateScore, c.Window)
+	material := fmt.Sprintf("policy_schema_version=%s;threshold=%d;shadow=%t;enforce=%t;limit=%d;rate_score=%d;window_ns=%d;mine_count=%d", policySchemaVersion, c.Threshold, c.Shadow, c.Enforce, c.Limit, c.RateScore, c.Window, len(c.Mines))
 	sum := sha256.Sum256([]byte(material))
 	return "sha256-" + hex.EncodeToString(sum[:8])
 }
@@ -548,7 +561,11 @@ func ConfigFromEnv() (Config, error) {
 	if shadow == enforce {
 		return Config{}, fmt.Errorf("MIRAGE_SHADOW and MIRAGE_ENFORCE must be exactly one of true/false (shadow) or false/true (enforce)")
 	}
-	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken}, nil
+	mines, err := parseMines(os.Getenv("MIRAGE_MINEFIELD_SHA256"))
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken, Mines: mines}, nil
 }
 
 func envAuditIdentifier(k, fallback string) (string, error) {
