@@ -60,6 +60,8 @@ class AuditToSiemTests(unittest.TestCase):
             "seq": 4,
             "prev_hash": "a" * 64,
             "event_hash": "b" * 64,
+            "dropped": 2,
+            "write_failures": 1,
             "request_id": "unavailable",
             "fingerprint": "",
         })
@@ -71,6 +73,9 @@ class AuditToSiemTests(unittest.TestCase):
         splunk = MOD.normalize_event(raw, "splunk-hec")
         self.assertEqual(splunk["event"]["event_hash"], "b" * 64)
         self.assertEqual(splunk["event"]["seq"], 4)
+        self.assertEqual(splunk["event"]["dropped"], 2)
+        self.assertEqual(splunk["event"]["write_failures"], 1)
+        self.assertEqual(ecs["mirage"]["dropped"], 2)
 
 
 if __name__ == "__main__":

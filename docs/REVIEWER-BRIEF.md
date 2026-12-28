@@ -37,9 +37,11 @@ and [publication guidance](PUBLICATION.md).
 - **Privacy and operations.** Set retention, access, and audit-integrity rules.
   Sentinel uses a keyed pseudonym only after threshold crossing. It correlates
   peer IP and User-Agent and can group different users behind a shared address.
-  Request events are hash-chained, and `request_id` plus fingerprint stay on
-  the event for reconstruction. Local stdout remains non-evidentiary until the
-  retained hash-chained path is used. A fingerprint is not a location.
+  Request events are HMAC hash-chained with `MIRAGE_HMAC_KEY`, and `request_id`
+  plus fingerprint stay on the event for reconstruction. Local stdout remains
+  non-evidentiary until the retained hash-chained path is used. A fingerprint
+  is not a location. Trailing deletion needs a separately retained event count
+  and last hash.
   Assign responsibility for alerts, key rotation, vulnerability management,
   and incident response.
 - **Assurance.** Have an independent assessor review the candidate and the real

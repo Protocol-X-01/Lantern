@@ -2,11 +2,14 @@ package sentinel
 
 import (
 	"bufio"
+	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 )
@@ -29,10 +32,19 @@ type ChainReport struct {
 	Defects     int
 	Retention   string
 	HashValid   bool
+	Complete    bool
 	CaseDefect  bool
 	Evidentiary bool
 	LastHash    string
 	Failure     string
+}
+
+// VerifyOptions controls chain verification. Key is required. ExpectEvents and
+// ExpectLastHash, when set, detect deletion of trailing events.
+type VerifyOptions struct {
+	Key            []byte
+	ExpectEvents   int
+	ExpectLastHash string
 }
 
 func (s *Sentinel) retentionLabel() string {
@@ -55,7 +67,7 @@ func (s *Sentinel) sealAndWriteLocked(e event) bool {
 	s.chainSeq++
 	e.Seq = s.chainSeq
 	e.PrevHash = s.chainPrev
-	e.EventHash = hashEvent(e)
+	e.EventHash = hashEvent(s.cfg.Key, e)
 	b, err := json.Marshal(e)
 	if err != nil {
 		s.chainSeq--
@@ -148,22 +160,77 @@ func (s *Sentinel) flushDefectsLocked(includeDrops, includeWrites bool) {
 	s.recordedDefects.Add(1)
 }
 
-func hashEvent(e event) string {
+func hashEvent(key []byte, e event) string {
 	payload := e
 	payload.EventHash = ""
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(append([]byte(e.PrevHash+"\n"), b...))
-	return hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(e.PrevHash + "\n"))
+	_, _ = mac.Write(b)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func decodeCanonicalEvent(line string) (event, error) {
+	dec := json.NewDecoder(strings.NewReader(line))
+	dec.DisallowUnknownFields()
+	var e event
+	if err := dec.Decode(&e); err != nil {
+		return event{}, err
+	}
+	if dec.More() {
+		return event{}, fmt.Errorf("trailing JSON")
+	}
+	canonical, err := json.Marshal(e)
+	if err != nil {
+		return event{}, err
+	}
+	if string(canonical) != line {
+		return event{}, fmt.Errorf("non-canonical event JSON")
+	}
+	return e, nil
+}
+
+// RestoreChain continues a retained hash chain after process restart.
+func (s *Sentinel) RestoreChain(seq uint64, prev string) {
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	s.chainSeq = seq
+	if prev == "" {
+		prev = genesisHash
+	}
+	s.chainPrev = prev
+}
+
+// LoadChainHead verifies an existing retained copy and returns the sequence and
+// last hash to resume. An empty copy starts a new chain.
+func LoadChainHead(r io.Reader, key []byte) (uint64, string, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return 0, "", err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return 0, genesisHash, nil
+	}
+	report, err := VerifyChain(bytes.NewReader(data), VerifyOptions{Key: key})
+	if err != nil {
+		return 0, "", err
+	}
+	return uint64(report.Events), report.LastHash, nil
 }
 
 // VerifyChain checks a retained NDJSON copy of Sentinel events. An altered,
-// removed, reordered, or truncated-middle event fails verification. A valid
-// hash chain that contains a case-defect event is incomplete for reconstruction.
-func VerifyChain(r io.Reader) (ChainReport, error) {
+// removed, reordered, non-canonical, or truncated-middle event fails
+// verification. Trailing deletion is detected only when ExpectEvents or
+// ExpectLastHash is supplied from a separately retained head.
+func VerifyChain(r io.Reader, opt VerifyOptions) (ChainReport, error) {
 	report := ChainReport{Retention: retentionLocal, LastHash: genesisHash}
+	if len(opt.Key) == 0 {
+		report.Failure = "audit verification key is required"
+		return report, fmt.Errorf("audit chain: %s", report.Failure)
+	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	var prev = genesisHash
@@ -173,9 +240,9 @@ func VerifyChain(r io.Reader) (ChainReport, error) {
 		if line == "" {
 			continue
 		}
-		var e event
-		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			report.Failure = "event is not valid JSON"
+		e, err := decodeCanonicalEvent(line)
+		if err != nil {
+			report.Failure = "event is not canonical JSON"
 			return report, fmt.Errorf("audit chain: %s", report.Failure)
 		}
 		seq++
@@ -188,7 +255,7 @@ func VerifyChain(r io.Reader) (ChainReport, error) {
 			report.Failure = fmt.Sprintf("previous hash mismatch at seq %d", e.Seq)
 			return report, fmt.Errorf("audit chain: %s", report.Failure)
 		}
-		if e.EventHash == "" || e.EventHash != hashEvent(e) {
+		if e.EventHash == "" || e.EventHash != hashEvent(opt.Key, e) {
 			report.Failure = fmt.Sprintf("event hash mismatch at seq %d", e.Seq)
 			return report, fmt.Errorf("audit chain: %s", report.Failure)
 		}
@@ -218,9 +285,43 @@ func VerifyChain(r io.Reader) (ChainReport, error) {
 		report.Failure = "audit copy is empty"
 		return report, fmt.Errorf("audit chain: %s", report.Failure)
 	}
+	if opt.ExpectEvents > 0 && report.Events != opt.ExpectEvents {
+		report.Failure = fmt.Sprintf("event count %d does not match expected %d", report.Events, opt.ExpectEvents)
+		return report, fmt.Errorf("audit chain: %s", report.Failure)
+	}
+	if opt.ExpectLastHash != "" && report.LastHash != opt.ExpectLastHash {
+		report.Failure = "last hash does not match the separately retained head"
+		return report, fmt.Errorf("audit chain: %s", report.Failure)
+	}
 	report.HashValid = true
-	report.Evidentiary = report.Retention == retentionHashChained && !report.CaseDefect
+	report.Complete = opt.ExpectEvents > 0 && opt.ExpectLastHash != "" && report.Events == opt.ExpectEvents && report.LastHash == opt.ExpectLastHash
+	report.Evidentiary = report.Retention == retentionHashChained && !report.CaseDefect && report.Complete
 	return report, nil
+}
+
+// AppendOnlyFile writes retained audit bytes and rolls back a short or failed
+// append so a later event cannot land on an unterminated fragment.
+type AppendOnlyFile struct {
+	File *os.File
+}
+
+func (f AppendOnlyFile) Write(p []byte) (int, error) {
+	if f.File == nil {
+		return 0, fmt.Errorf("audit file is closed")
+	}
+	off, err := f.File.Seek(0, io.SeekEnd)
+	if err != nil {
+		return 0, err
+	}
+	n, err := f.File.Write(p)
+	if err != nil || n != len(p) {
+		_ = f.File.Truncate(off)
+		if err == nil {
+			err = io.ErrShortWrite
+		}
+		return n, err
+	}
+	return n, nil
 }
 
 func containsReason(reasons []string, want string) bool {

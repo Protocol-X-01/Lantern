@@ -31,9 +31,6 @@ func (s *Sentinel) emit(e event) {
 		}
 	}
 	s.recordDrop()
-	if q.closed {
-		s.flushCaseDefects()
-	}
 }
 
 // ShutdownAudit closes the queue and waits for its worker up to ctx's deadline.

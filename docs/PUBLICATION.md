@@ -40,10 +40,13 @@ for the scope of the completed local rehearsals.
 
 Sentinel audit events include an edge-generated request correlation value, a
 threshold-crossing client fingerprint, a policy-schema version, `MIRAGE_BUILD_ID`,
-and a SHA-256 hash chain. `sentinel verify-audit` fails if a retained event is
-altered, removed, or reordered. Queue drops and write failures are case defects.
-Default stdout and Docker retention remain `local-not-evidentiary` until
-`MIRAGE_AUDIT_PATH` is used. The internal metrics also count audit write failures
+and an HMAC-SHA256 hash chain keyed by `MIRAGE_HMAC_KEY`. `sentinel verify-audit`
+fails if a retained event is altered, removed from the middle, reordered, or
+rewritten as non-canonical JSON. Trailing deletion is detected only when
+`--expect-events` and `--expect-last-hash` are supplied from a separately
+retained head. Queue drops and write failures are case defects. Default stdout
+and Docker retention remain `local-not-evidentiary` until `MIRAGE_AUDIT_PATH`
+is used. The internal metrics also count audit write failures
 and queue drops. The local source-tree default is deliberately `local-unversioned`;
 before an invited review or release, set it to the immutable source/image
 reference that backs the evidence. A non-secret build label and policy hash are
