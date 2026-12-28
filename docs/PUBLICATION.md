@@ -39,8 +39,11 @@ for the scope of the completed local rehearsals.
   `docs/CONTINUITY-VALIDATION.md` for measured results and limits.
 
 Sentinel audit events include an edge-generated request correlation value, a
-deterministic fingerprint of non-secret policy inputs, a policy-schema version,
-and `MIRAGE_BUILD_ID`. The internal metrics also count audit write failures
+threshold-crossing client fingerprint, a policy-schema version, `MIRAGE_BUILD_ID`,
+and a SHA-256 hash chain. `sentinel verify-audit` fails if a retained event is
+altered, removed, or reordered. Queue drops and write failures are case defects.
+Default stdout and Docker retention remain `local-not-evidentiary` until
+`MIRAGE_AUDIT_PATH` is used. The internal metrics also count audit write failures
 and queue drops. The local source-tree default is deliberately `local-unversioned`;
 before an invited review or release, set it to the immutable source/image
 reference that backs the evidence. A non-secret build label and policy hash are

@@ -50,6 +50,28 @@ class AuditToSiemTests(unittest.TestCase):
         self.assertEqual(out["sourcetype"], "mirage:sentinel:audit")
         self.assertEqual(out["event"]["mitre_techniques"], ["T1595.003", "T1567"])
 
+    def test_case_defect_is_high_and_keeps_reconstruction_fields(self):
+        raw = dict(SAMPLE)
+        raw.update({
+            "kind": "case_defect",
+            "decision": "defect",
+            "would_decide": "defect",
+            "retention": "hash-chained",
+            "seq": 4,
+            "prev_hash": "a" * 64,
+            "event_hash": "b" * 64,
+            "request_id": "unavailable",
+            "fingerprint": "",
+        })
+        ecs = MOD.normalize_event(raw, "ecs")
+        self.assertEqual(ecs["event"]["severity"], 80)
+        self.assertEqual(ecs["mirage"]["kind"], "case_defect")
+        self.assertEqual(ecs["mirage"]["retention"], "hash-chained")
+        self.assertEqual(ecs["event"]["id"], "unavailable")
+        splunk = MOD.normalize_event(raw, "splunk-hec")
+        self.assertEqual(splunk["event"]["event_hash"], "b" * 64)
+        self.assertEqual(splunk["event"]["seq"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

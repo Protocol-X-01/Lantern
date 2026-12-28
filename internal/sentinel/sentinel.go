@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -34,6 +33,10 @@ type Config struct {
 	RateScore    int
 	Window       time.Duration
 	Mines        [][32]byte
+	// AuditPath, when set, marks emitted events as hash-chained retained
+	// copies. The process must also write those events to that path.
+	// Docker stdout retention stays local-not-evidentiary when this is empty.
+	AuditPath string
 
 	// EncryptedGatewayToken, when set, holds an AES-GCM encrypted gateway
 	// token produced by secret.Encrypt. Decrypted at startup using the key
@@ -72,6 +75,14 @@ type Sentinel struct {
 	telemetryWriteFailures uint64
 	policyID               string
 	policyDecisions        [actionCount]atomic.Uint64
+	auditMu                sync.Mutex
+	chainSeq               uint64
+	chainPrev              string
+	retention              string
+	pendingDropDefects     atomic.Uint64
+	pendingWriteDefects    atomic.Uint64
+	recordedDefects        atomic.Uint64
+	caseDefective          atomic.Bool
 }
 
 type rateMetricSnapshot struct {
@@ -93,6 +104,13 @@ type event struct {
 	PolicyID     string   `json:"policy_id"`
 	PolicySchema string   `json:"policy_schema_version"`
 	BuildID      string   `json:"build_id"`
+	Kind         string   `json:"kind"`
+	Retention    string   `json:"retention"`
+	Seq          uint64   `json:"seq"`
+	PrevHash     string   `json:"prev_hash"`
+	EventHash    string   `json:"event_hash,omitempty"`
+	Dropped      uint64   `json:"dropped,omitempty"`
+	WriteFails   uint64   `json:"write_failures,omitempty"`
 }
 
 func New(c Config, out io.Writer) *Sentinel {
@@ -103,6 +121,7 @@ func New(c Config, out io.Writer) *Sentinel {
 		for e := range s.audit.events {
 			s.writeAudit(e)
 		}
+		s.flushCaseDefects()
 	}()
 	return s
 }
@@ -111,7 +130,11 @@ func newSentinel(c Config, out io.Writer) *Sentinel {
 	if c.BuildID == "" {
 		c.BuildID = "local-unversioned"
 	}
-	return &Sentinel{cfg: c, rates: rateTable{clients: make(map[string]*list.Element)}, logger: log.New(out, "", 0), now: time.Now, policyID: policyID(c)}
+	retention := retentionLocal
+	if c.AuditPath != "" {
+		retention = retentionHashChained
+	}
+	return &Sentinel{cfg: c, rates: rateTable{clients: make(map[string]*list.Element)}, logger: log.New(out, "", 0), now: time.Now, policyID: policyID(c), chainPrev: genesisHash, retention: retention}
 }
 func (s *Sentinel) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -205,6 +228,7 @@ func (s *Sentinel) auth(w http.ResponseWriter, r *http.Request) {
 		PolicyID:     s.policyID,
 		PolicySchema: policySchemaVersion,
 		BuildID:      s.cfg.BuildID,
+		Kind:         auditKindRequest,
 	})
 	w.Header().Set("X-Mirage-Decision", decision)
 	w.Header().Set("X-Mirage-Score", strconv.Itoa(score))
@@ -268,8 +292,12 @@ func (s *Sentinel) metrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "# TYPE mirage_sentinel_rate_threshold_total counter\nmirage_sentinel_rate_threshold_total %d\n", m.RateThresholdTotal)
 	fmt.Fprintf(w, "# HELP mirage_sentinel_telemetry_write_failures_total Audit events that could not be written to the configured local sink.\n")
 	fmt.Fprintf(w, "# TYPE mirage_sentinel_telemetry_write_failures_total counter\nmirage_sentinel_telemetry_write_failures_total %d\n", m.TelemetryFailures)
-	fmt.Fprintln(w, "# HELP mirage_sentinel_telemetry_dropped_total Audit events rejected because the local queue was full or closed.")
+	fmt.Fprintln(w, "# HELP mirage_sentinel_telemetry_dropped_total Audit events rejected because the local queue was full or closed. Each drop is a case defect.")
 	fmt.Fprintf(w, "# TYPE mirage_sentinel_telemetry_dropped_total counter\nmirage_sentinel_telemetry_dropped_total %d\n", s.telemetryDropped.Load())
+	fmt.Fprintln(w, "# HELP mirage_sentinel_audit_case_defective Whether a drop or write failure has made this process's request log incomplete for reconstruction.")
+	fmt.Fprintf(w, "# TYPE mirage_sentinel_audit_case_defective gauge\nmirage_sentinel_audit_case_defective %d\n", boolMetric(s.caseDefective.Load()))
+	fmt.Fprintln(w, "# HELP mirage_sentinel_audit_case_defects_total Case-defect events written into the hash-chained audit log.")
+	fmt.Fprintf(w, "# TYPE mirage_sentinel_audit_case_defects_total counter\nmirage_sentinel_audit_case_defects_total %d\n", s.recordedDefects.Load())
 	fmt.Fprintln(w, "# HELP mirage_sentinel_policy_decisions_total Completed Sentinel policy evaluations by effective and would-enforce decision.")
 	fmt.Fprintln(w, "# TYPE mirage_sentinel_policy_decisions_total counter")
 	for action, label := range actionLabels {
@@ -471,14 +499,19 @@ func validAuditIdentifier(value string) bool {
 	return true
 }
 func (s *Sentinel) writeAudit(e event) {
-	b, err := json.Marshal(e)
-	if err != nil {
-		s.recordTelemetryWriteFailure()
-		return
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	s.flushDropDefectsLocked()
+	if s.sealAndWriteLocked(e) {
+		s.flushWriteDefectsLocked()
 	}
-	if err := s.logger.Output(2, string(b)); err != nil {
-		s.recordTelemetryWriteFailure()
+}
+
+func boolMetric(v bool) int {
+	if v {
+		return 1
 	}
+	return 0
 }
 
 func (s *Sentinel) recordTelemetryWriteFailure() {
@@ -565,7 +598,11 @@ func ConfigFromEnv() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken, Mines: mines}, nil
+	auditPath := strings.TrimSpace(os.Getenv("MIRAGE_AUDIT_PATH"))
+	if strings.ContainsRune(auditPath, 0) {
+		return Config{}, fmt.Errorf("MIRAGE_AUDIT_PATH is invalid")
+	}
+	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken, Mines: mines, AuditPath: auditPath}, nil
 }
 
 func envAuditIdentifier(k, fallback string) (string, error) {

@@ -45,6 +45,8 @@ def normalize_event(raw: dict, fmt: str = "ecs") -> dict:
     decision = str(raw.get("decision") or "allow")
     would_decide = str(raw.get("would_decide") or decision)
     sev_num, sev_label = _severity(score, decision, would_decide)
+    if raw.get("kind") == "case_defect" or decision == "defect":
+        sev_num, sev_label = 80, "high"
     mitre = _mitre_for_reasons(reasons)
 
     if fmt == "ecs":
@@ -79,6 +81,11 @@ def normalize_event(raw: dict, fmt: str = "ecs") -> dict:
                 "reasons": reasons,
                 "score": score,
                 "fingerprint": raw.get("fingerprint", ""),
+                "kind": raw.get("kind", ""),
+                "retention": raw.get("retention", ""),
+                "seq": raw.get("seq", 0),
+                "prev_hash": raw.get("prev_hash", ""),
+                "event_hash": raw.get("event_hash", ""),
             },
         }
 
@@ -108,6 +115,10 @@ def normalize_event(raw: dict, fmt: str = "ecs") -> dict:
                 "policy_schema_version": raw.get("policy_schema_version", ""),
                 "mode": raw.get("mode", ""),
                 "fingerprint": raw.get("fingerprint", ""),
+                "kind": raw.get("kind", ""),
+                "retention": raw.get("retention", ""),
+                "seq": raw.get("seq", 0),
+                "event_hash": raw.get("event_hash", ""),
             },
         }
 
@@ -128,6 +139,11 @@ def normalize_event(raw: dict, fmt: str = "ecs") -> dict:
                 "policy_id": raw.get("policy_id", ""),
                 "policy_schema_version": raw.get("policy_schema_version", ""),
                 "build_id": raw.get("build_id", ""),
+                "kind": raw.get("kind", ""),
+                "retention": raw.get("retention", ""),
+                "seq": raw.get("seq", 0),
+                "prev_hash": raw.get("prev_hash", ""),
+                "event_hash": raw.get("event_hash", ""),
                 "mitre_techniques": [m["id"] for m in mitre],
             },
         }
