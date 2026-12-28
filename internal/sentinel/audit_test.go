@@ -83,8 +83,9 @@ func TestBlockedAuditSinkKeepsEnforcingAndBoundsQueue(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if !strings.Contains(w.Body.String(), "mirage_sentinel_telemetry_dropped_total 2\n") ||
-		!strings.Contains(w.Body.String(), "mirage_sentinel_telemetry_write_failures_total 0\n") {
-		t.Fatal("expected two dropped events and no failed writes")
+		!strings.Contains(w.Body.String(), "mirage_sentinel_telemetry_write_failures_total 0\n") ||
+		!strings.Contains(w.Body.String(), "mirage_sentinel_audit_case_defective 1\n") {
+		t.Fatal("expected two dropped events, a case defect, and no failed writes")
 	}
 
 	// A shutdown deadline may expire while the sink remains stalled.
@@ -99,8 +100,8 @@ func TestBlockedAuditSinkKeepsEnforcingAndBoundsQueue(t *testing.T) {
 	if err := s.ShutdownAudit(drain); err != nil {
 		t.Fatal(err)
 	}
-	if sink.writes != auditQueueCapacity+1 {
-		t.Fatalf("drained %d events, want %d", sink.writes, auditQueueCapacity+1)
+	if sink.writes != auditQueueCapacity+2 {
+		t.Fatalf("drained %d events, want %d request events plus one case-defect record", sink.writes, auditQueueCapacity+2)
 	}
 	if !request() || s.telemetryDropped.Load() != 3 {
 		t.Fatal("policy should continue enforcing and count drops after audit closure")

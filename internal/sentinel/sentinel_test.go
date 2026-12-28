@@ -964,12 +964,3 @@ func TestLargeBodyWithSensitivePathCrossesThreshold(t *testing.T) {
 		t.Fatalf("expected both signals: reasons=%v score=%d", reasons, score)
 	}
 }
-
-func containsReason(reasons []string, want string) bool {
-	for _, r := range reasons {
-		if r == want {
-			return true
-		}
-	}
-	return false
-}
