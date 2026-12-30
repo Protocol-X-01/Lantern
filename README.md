@@ -17,7 +17,7 @@ flowchart LR
   Moat -->|retained copy| Record[Keystone record]
 ```
 
-**Lantern** is the public name of this gateway. It was published as MIRAGE. The Go module, repository, and `MIRAGE_*` environment variables are unchanged.
+**Lantern** is the public name of this gateway. It was published as MIRAGE. Downloaded binaries read `LANTERN_*` environment variables first and still accept the previous `MIRAGE_*` names. The Go module path remains `mirage`.
 
 **Lantern is a Go-first defensive deception gateway for local evaluation.**
 NGINX applies edge admission limits and delegates risk decisions to Sentinel.

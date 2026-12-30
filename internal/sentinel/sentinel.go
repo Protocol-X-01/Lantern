@@ -527,19 +527,19 @@ func mode(c Config) string {
 	return "shadow"
 }
 func ConfigFromEnv() (Config, error) {
-	threshold, err := envInt("MIRAGE_THRESHOLD", 60)
+	threshold, err := envInt("LANTERN_THRESHOLD", "MIRAGE_THRESHOLD", 60)
 	if err != nil {
 		return Config{}, err
 	}
-	limit, err := envInt("MIRAGE_RATE_LIMIT", 30)
+	limit, err := envInt("LANTERN_RATE_LIMIT", "MIRAGE_RATE_LIMIT", 30)
 	if err != nil {
 		return Config{}, err
 	}
-	rateScore, err := envInt("MIRAGE_RATE_SCORE", 25)
+	rateScore, err := envInt("LANTERN_RATE_SCORE", "MIRAGE_RATE_SCORE", 25)
 	if err != nil {
 		return Config{}, err
 	}
-	windowSeconds, err := envInt("MIRAGE_RATE_WINDOW_SECONDS", 10)
+	windowSeconds, err := envInt("LANTERN_RATE_WINDOW_SECONDS", "MIRAGE_RATE_WINDOW_SECONDS", 10)
 	if err != nil {
 		return Config{}, err
 	}
@@ -547,93 +547,100 @@ func ConfigFromEnv() (Config, error) {
 	if threshold < 1 || threshold > 100 || limit < 1 || limit > 1000000 || rateScore < 0 || rateScore >= threshold || windowSeconds < 1 || windowSeconds > 3600 {
 		return Config{}, fmt.Errorf("invalid threshold, rate limit, or window")
 	}
-	key := os.Getenv("MIRAGE_HMAC_KEY")
-	if err := secret.Require("MIRAGE_HMAC_KEY", key); err != nil {
+	key := envValue("LANTERN_HMAC_KEY", "MIRAGE_HMAC_KEY")
+	if err := secret.Require("LANTERN_HMAC_KEY", key); err != nil {
 		return Config{}, err
 	}
-	gatewayToken := os.Getenv("MIRAGE_GATEWAY_TOKEN")
-	encryptedGatewayToken := os.Getenv("MIRAGE_ENCRYPTED_GATEWAY_TOKEN")
-	tokenKey := os.Getenv("MIRAGE_TOKEN_KEY")
+	gatewayToken := envValue("LANTERN_GATEWAY_TOKEN", "MIRAGE_GATEWAY_TOKEN")
+	encryptedGatewayToken := envValue("LANTERN_ENCRYPTED_GATEWAY_TOKEN", "MIRAGE_ENCRYPTED_GATEWAY_TOKEN")
+	tokenKey := envValue("LANTERN_TOKEN_KEY", "MIRAGE_TOKEN_KEY")
 	var decryptedToken string
 	if encryptedGatewayToken != "" {
 		if !strings.HasPrefix(encryptedGatewayToken, "enc:") {
-			return Config{}, fmt.Errorf("MIRAGE_ENCRYPTED_GATEWAY_TOKEN must contain an encrypted value")
+			return Config{}, fmt.Errorf("LANTERN_ENCRYPTED_GATEWAY_TOKEN must contain an encrypted value")
 		}
 		if tokenKey == "" {
-			return Config{}, fmt.Errorf("MIRAGE_TOKEN_KEY is required when MIRAGE_ENCRYPTED_GATEWAY_TOKEN is set")
+			return Config{}, fmt.Errorf("LANTERN_TOKEN_KEY is required when LANTERN_ENCRYPTED_GATEWAY_TOKEN is set")
 		}
-		if err := secret.Require("MIRAGE_TOKEN_KEY", tokenKey); err != nil {
+		if err := secret.Require("LANTERN_TOKEN_KEY", tokenKey); err != nil {
 			return Config{}, err
 		}
 		if len(tokenKey) != 32 {
-			return Config{}, fmt.Errorf("MIRAGE_TOKEN_KEY must be exactly 32 bytes for AES-256-GCM")
+			return Config{}, fmt.Errorf("LANTERN_TOKEN_KEY must be exactly 32 bytes for AES-256-GCM")
 		}
 		decrypted, err := secret.Decrypt([]byte(tokenKey), encryptedGatewayToken)
 		if err != nil {
-			return Config{}, fmt.Errorf("failed to decrypt MIRAGE_ENCRYPTED_GATEWAY_TOKEN: %w", err)
+			return Config{}, fmt.Errorf("failed to decrypt LANTERN_ENCRYPTED_GATEWAY_TOKEN: %w", err)
 		}
 		decryptedToken = decrypted
 	} else {
 		decryptedToken = gatewayToken
 	}
-	if err := secret.Require("MIRAGE_GATEWAY_TOKEN", decryptedToken); err != nil {
+	if err := secret.Require("LANTERN_GATEWAY_TOKEN", decryptedToken); err != nil {
 		return Config{}, err
 	}
-	buildID, err := envAuditIdentifier("MIRAGE_BUILD_ID", "local-unversioned")
+	buildID, err := envAuditIdentifier("LANTERN_BUILD_ID", "MIRAGE_BUILD_ID", "local-unversioned")
 	if err != nil {
 		return Config{}, err
 	}
-	shadow, err := envBool("MIRAGE_SHADOW", true)
+	shadow, err := envBool("LANTERN_SHADOW", "MIRAGE_SHADOW", true)
 	if err != nil {
 		return Config{}, err
 	}
-	enforce, err := envBool("MIRAGE_ENFORCE", false)
+	enforce, err := envBool("LANTERN_ENFORCE", "MIRAGE_ENFORCE", false)
 	if err != nil {
 		return Config{}, err
 	}
 	if shadow == enforce {
-		return Config{}, fmt.Errorf("MIRAGE_SHADOW and MIRAGE_ENFORCE must be exactly one of true/false (shadow) or false/true (enforce)")
+		return Config{}, fmt.Errorf("LANTERN_SHADOW and LANTERN_ENFORCE must be exactly one of true/false (shadow) or false/true (enforce)")
 	}
-	mines, err := parseMines(os.Getenv("MIRAGE_MINEFIELD_SHA256"))
+	mines, err := parseMines(envValue("LANTERN_MINEFIELD_SHA256", "MIRAGE_MINEFIELD_SHA256"))
 	if err != nil {
 		return Config{}, err
 	}
-	auditPath := strings.TrimSpace(os.Getenv("MIRAGE_AUDIT_PATH"))
+	auditPath := strings.TrimSpace(envValue("LANTERN_AUDIT_PATH", "MIRAGE_AUDIT_PATH"))
 	if strings.ContainsRune(auditPath, 0) {
-		return Config{}, fmt.Errorf("MIRAGE_AUDIT_PATH is invalid")
+		return Config{}, fmt.Errorf("LANTERN_AUDIT_PATH is invalid")
 	}
 	return Config{Threshold: threshold, Shadow: shadow, Enforce: enforce, Key: []byte(key), GatewayToken: decryptedToken, BuildID: buildID, Limit: limit, RateScore: rateScore, Window: window, EncryptedGatewayToken: encryptedGatewayToken, Mines: mines, AuditPath: auditPath}, nil
 }
 
-func envAuditIdentifier(k, fallback string) (string, error) {
-	value := os.Getenv(k)
+func envValue(public, legacy string) string {
+	if value := os.Getenv(public); value != "" {
+		return value
+	}
+	return os.Getenv(legacy)
+}
+
+func envAuditIdentifier(public, legacy, fallback string) (string, error) {
+	value := envValue(public, legacy)
 	if value == "" {
 		return fallback, nil
 	}
 	if !validAuditIdentifier(value) {
-		return "", fmt.Errorf("%s must be 1-128 ASCII letters, digits, dots, underscores, or hyphens", k)
+		return "", fmt.Errorf("%s must be 1-128 ASCII letters, digits, dots, underscores, or hyphens", public)
 	}
 	return value, nil
 }
-func envInt(k string, d int) (int, error) {
-	value := os.Getenv(k)
+func envInt(public, legacy string, d int) (int, error) {
+	value := envValue(public, legacy)
 	if value == "" {
 		return d, nil
 	}
 	v, err := strconv.Atoi(value)
 	if err != nil {
-		return 0, fmt.Errorf("%s must be an integer: %w", k, err)
+		return 0, fmt.Errorf("%s must be an integer: %w", public, err)
 	}
 	return v, nil
 }
-func envBool(k string, d bool) (bool, error) {
-	v := os.Getenv(k)
+func envBool(public, legacy string, d bool) (bool, error) {
+	v := envValue(public, legacy)
 	if v == "" {
 		return d, nil
 	}
 	parsed, err := strconv.ParseBool(v)
 	if err != nil {
-		return false, fmt.Errorf("%s must be a boolean: %w", k, err)
+		return false, fmt.Errorf("%s must be a boolean: %w", public, err)
 	}
 	return parsed, nil
 }

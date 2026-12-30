@@ -29,7 +29,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	addr := os.Getenv("MIRAGE_LISTEN")
+	addr := os.Getenv("LANTERN_LISTEN")
+	if addr == "" {
+		addr = os.Getenv("MIRAGE_LISTEN")
+	}
 	if addr == "" {
 		addr = ":8080"
 	}
@@ -45,7 +48,7 @@ func main() {
 		policy.RestoreChain(seq, prev)
 	}
 	srv := &http.Server{Addr: addr, Handler: policy.Handler(), ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
-	log.Printf("sentinel listening on %s mode=%s threshold=%d", addr, func() string {
+	log.Printf("lantern sentinel listening on %s mode=%s threshold=%d", addr, func() string {
 		if cfg.Enforce {
 			return "enforce"
 		}
@@ -80,16 +83,16 @@ func auditSink(cfg sentinel.Config) (io.Writer, io.Closer, uint64, string, error
 	}
 	f, err := os.OpenFile(cfg.AuditPath, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, nil, 0, "", fmt.Errorf("MIRAGE_AUDIT_PATH: %w", err)
+		return nil, nil, 0, "", fmt.Errorf("LANTERN_AUDIT_PATH: %w", err)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		_ = f.Close()
-		return nil, nil, 0, "", fmt.Errorf("MIRAGE_AUDIT_PATH: %w", err)
+		return nil, nil, 0, "", fmt.Errorf("LANTERN_AUDIT_PATH: %w", err)
 	}
 	seq, prev, err := sentinel.LoadChainHead(f, cfg.Key)
 	if err != nil {
 		_ = f.Close()
-		return nil, nil, 0, "", fmt.Errorf("MIRAGE_AUDIT_PATH: retained copy failed verification: %w", err)
+		return nil, nil, 0, "", fmt.Errorf("LANTERN_AUDIT_PATH: retained copy failed verification: %w", err)
 	}
 	// The retained file is authoritative. Stdout remains an operational copy.
 	return retainedAuditSink{file: sentinel.AppendOnlyFile{File: f}, stdout: os.Stdout}, f, seq, prev, nil
@@ -143,8 +146,11 @@ func verifyAudit(args []string) int {
 			path = args[i]
 		}
 	}
-	key := os.Getenv("MIRAGE_HMAC_KEY")
-	if err := secret.Require("MIRAGE_HMAC_KEY", key); err != nil {
+	key := os.Getenv("LANTERN_HMAC_KEY")
+	if key == "" {
+		key = os.Getenv("MIRAGE_HMAC_KEY")
+	}
+	if err := secret.Require("LANTERN_HMAC_KEY", key); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

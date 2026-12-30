@@ -48,11 +48,11 @@ def smoke(pack: Path) -> None:
     env = os.environ.copy()
     env.update(
         {
-            "MIRAGE_HMAC_KEY": "ci-hmac-key-0123456789abcdef0123456789abcdef",
-            "MIRAGE_GATEWAY_TOKEN": "ci-gateway-token-0123456789abcdef0123456789",
-            "MIRAGE_SHADOW": "true",
-            "MIRAGE_ENFORCE": "false",
-            "MIRAGE_LISTEN": "127.0.0.1:18080",
+            "LANTERN_HMAC_KEY": "ci-hmac-key-0123456789abcdef0123456789abcdef",
+            "LANTERN_GATEWAY_TOKEN": "ci-gateway-token-0123456789abcdef0123456789",
+            "LANTERN_SHADOW": "true",
+            "LANTERN_ENFORCE": "false",
+            "LANTERN_LISTEN": "127.0.0.1:18080",
         }
     )
     proc = subprocess.Popen([str(sentinel)], cwd=pack, env=env)
@@ -112,7 +112,7 @@ def main() -> int:
         "Lantern downloadable binaries\n"
         "lantern-sentinel is the scoring gateway. lantern-demo is the synthetic origin.\n"
         "The Docker Compose demo remains the supported local evaluation path.\n"
-        "Set MIRAGE_HMAC_KEY and MIRAGE_GATEWAY_TOKEN before starting Sentinel.\n",
+        "Set LANTERN_HMAC_KEY and LANTERN_GATEWAY_TOKEN before starting Sentinel. Previous MIRAGE_* names still work.\n",
         encoding="utf-8",
     )
     smoke(pack)

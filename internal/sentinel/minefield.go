@@ -21,14 +21,14 @@ func parseMines(value string) ([][32]byte, error) {
 	}
 	parts := strings.Split(value, ",")
 	if len(parts) > maxMines {
-		return nil, fmt.Errorf("MIRAGE_MINEFIELD_SHA256 accepts at most %d hashes", maxMines)
+		return nil, fmt.Errorf("LANTERN_MINEFIELD_SHA256 accepts at most %d hashes", maxMines)
 	}
 	mines := make([][32]byte, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(strings.ToLower(part))
 		raw, err := hex.DecodeString(part)
 		if err != nil || len(raw) != sha256.Size {
-			return nil, fmt.Errorf("MIRAGE_MINEFIELD_SHA256 entries must be hex SHA-256 digests")
+			return nil, fmt.Errorf("LANTERN_MINEFIELD_SHA256 entries must be hex SHA-256 digests")
 		}
 		var mine [32]byte
 		copy(mine[:], raw)
