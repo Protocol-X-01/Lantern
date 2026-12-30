@@ -1,4 +1,4 @@
-# MIRAGE readiness evidence
+# Lantern readiness evidence
 
 Current scope is a synthetic, loopback-only Docker Compose deployment. Treat
 each row as a separate acceptance decision. A local pass supports review of the
@@ -17,7 +17,7 @@ sign-off from the service owner and an independent assessor.
 
 ## Verify the restored local posture
 
-Run from the MIRAGE repository while the Compose demo is up and no smoke suite
+Run from the Lantern repository while the Compose demo is up and no smoke suite
 is changing policy:
 
 ```sh

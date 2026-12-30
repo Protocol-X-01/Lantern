@@ -1,6 +1,6 @@
-# MIRAGE reviewer brief
+# Lantern reviewer brief
 
-MIRAGE is a defensive gateway for evaluating deception, admission control, and
+Lantern is a defensive gateway for evaluating deception, admission control, and
 service continuity in a synthetic environment. The public-facing NGINX edge
 limits requests and connections. The core gateway asks Go Sentinel for a
 deterministic decision. Shadow mode records proposed actions. With enforcement

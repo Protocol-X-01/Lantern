@@ -1,6 +1,6 @@
-# MIRAGE architecture
+# Lantern architecture
 
-**MIRAGE** is the adaptive defensive system. The **Labyrinth** is its isolated deception environment: a branch presented to traffic only when a deterministic policy and the service's approved operating posture permit it.
+**Lantern** is the adaptive defensive system. The **Labyrinth** is its isolated deception environment: a branch presented to traffic only when a deterministic policy and the service's approved operating posture permit it.
 
 The design uses defence in depth. Every layer has a distinct job, and no single detector or decoy is treated as the security boundary.
 
@@ -32,13 +32,13 @@ flowchart LR
 
 | Layer | Responsibility | Boundary |
 | --- | --- | --- |
-| External delivery | TLS termination, volumetric DDoS controls, coarse request limits, trusted forwarding metadata | Production integration requirement; remain independently useful if MIRAGE is unavailable |
+| External delivery | TLS termination, volumetric DDoS controls, coarse request limits, trusted forwarding metadata | Production integration requirement; remain independently useful if Lantern is unavailable |
 | Identity and session | Authentication, authorization, MFA, session lifecycle and user-specific risk context | A source IP or browser label never substitutes for user identity |
 | Public edge NGINX | Receive untrusted traffic, apply host/header/body/connection and rate bounds, erase client-supplied routing credentials, then inject a private ingress credential | It is the only host-published Compose service; it is not the Sentinel policy decision point |
 | Core MIRAGE gateway | Verify the ingress credential, ask Sentinel, apply approved routing and gateway credentials, preserve origin/deception boundaries | The multi-homed component accepts only the outer edge; it must not be usable as a relay by a protected or decoy peer |
 | Go Sentinel | Score explicit evidence, explain the score, apply the deterministic policy and emit audit events | Models and decoys cannot change its decision; threshold-crossing requests with unsafe/body-bearing semantics are denied rather than sent to the decoy |
 | Labyrinth | Present synthetic, instrumented services to selected suspicious traffic | No real user data or secrets; no path back to production; restrict egress |
-| Application and data | Enforce application authorization, validate inputs, protect data and constrain service identities | Assume a request may reach the application; MIRAGE is not the application's authorization layer |
+| Application and data | Enforce application authorization, validate inputs, protect data and constrain service identities | Assume a request may reach the application; Lantern is not the application's authorization layer |
 | Operations and response | Centralize protected telemetry, alert, investigate, approve policy changes and rehearse recovery | Preserve evidence and assign a human owner to consequential posture changes. Local Sentinel stdout is not evidentiary until a verified hash-chained copy is retained |
 | Service continuity | Maintain essential tasks through explicit degraded or containment modes | Per-service posture, user impact, recovery objectives and operator controls must be tested before enforcement |
 

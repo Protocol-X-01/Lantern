@@ -1,4 +1,4 @@
-# Incident-driven requirements for MIRAGE
+# Incident-driven requirements for Lantern
 
 ## Reference incident and known facts
 
@@ -10,7 +10,7 @@ Primary source: [DWP service-disruption and cyberattack updates](https://www.gov
 
 On 30 November 2026, the FBI announced Countershift, a 90-day cyber defense and resilience campaign. The FBI frames six shifts: faster automated intrusions, stolen machine credentials, malicious trusted updates, unsafe integration of AI/super-intelligence tools, AI-assisted impersonation to gain real accounts, and attacks that disrupt recovery. Its corresponding actions include machine-speed defense, secure machine identities/software/AI, stronger identity verification, and operating through disruption. See the [official FBI Countershift page](https://www.fbi.gov/investigate/cyber/countershift); [Axios's launch report](https://www.axios.com/2026/11/30/fbi-program-ai-cyberattacks) gives the 1 March 2027 end date and participating-agency details.
 
-This is strategic context, not evidence that MIRAGE is effective against those threats. It strengthens the current rate-scoring priority: automated, distributed activity cannot be handled by a per-IP counter alone, and an aggregate rate limiter is a service-protection control, not attacker identity. The project crosswalk is:
+This is strategic context, not evidence that Lantern is effective against those threats. It strengthens the current rate-scoring priority: automated, distributed activity cannot be handled by a per-IP counter alone, and an aggregate rate limiter is a service-protection control, not attacker identity. The project crosswalk is:
 
 | Countershift priority | MIRAGE status and next requirement |
 | --- | --- |
@@ -27,7 +27,7 @@ This is strategic context, not evidence that MIRAGE is effective against those t
 - Divert sufficiently suspicious requests into a synthetic, isolated environment, if an operator has enabled enforcement and validated the policy.
 - Give incident responders another containment and observation option during a web-facing attack.
 
-MIRAGE cannot currently establish identity, stop valid-account misuse, prevent exploitation of an application or dependency, contain lateral movement, recover unavailable services, or determine an attacker’s initial access path. Deception routing is not access control.
+Lantern cannot currently establish identity, stop valid-account misuse, prevent exploitation of an application or dependency, contain lateral movement, recover unavailable services, or determine an attacker’s initial access path. Deception routing is not access control.
 
 ## Requirements before any critical-service pilot
 

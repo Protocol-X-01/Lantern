@@ -2,7 +2,7 @@
 
 ## Current status
 
-MIRAGE is a Go-first, Docker Compose, single-gateway defensive research MVP.
+Lantern is a Go-first, Docker Compose, single-gateway defensive research MVP.
 It has repeatable local evidence for deterministic Sentinel scoring, NGINX
 auth-request integration, synthetic Labyrinth diversion, bounded rate state,
 aggregate and peer rate limiting, private-service credentials, fail-closed and

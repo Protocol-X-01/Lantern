@@ -17,7 +17,7 @@ flowchart LR
   Moat -->|retained copy| Record[Keystone record]
 ```
 
-**Lantern** is the public name of this gateway. It was published as MIRAGE. Downloaded binaries read `LANTERN_*` environment variables first and still accept the previous `MIRAGE_*` names. The Go module path remains `mirage`.
+**Lantern** is the public name of this gateway. It was published as MIRAGE. Downloaded binaries read `LANTERN_*` environment variables first and still accept the previous `MIRAGE_*` names. The Compose demo still uses `MIRAGE_*`. The Go module path remains `mirage`.
 
 **Lantern is a Go-first defensive deception gateway for local evaluation.**
 NGINX applies edge admission limits and delegates risk decisions to Sentinel.
@@ -126,7 +126,7 @@ gitleaks detect --source . --no-git --redact --no-banner
 
 For controlled local checks, run `./scripts/red-team-smoke.sh` for low-volume detection, routing, correlation, and privacy cases; `./scripts/continuity-smoke.sh` for the synthetic task journey, constrained Sentinel pressure, fail-closed/degraded outage responses and recovery; and `./scripts/rate-limit-smoke.sh` for NGINX aggregate/direct-peer dry-run and 429 enforcement, rotating-peer aggregate request control, aggregate connection pressure, Host-rejection rate coverage, and a paced benign journey under the low aggregate budget. Each script restores the prior `.env` content and Unix mode, recreates the local stack, and treats failed restoration or health verification as a test failure. HTTP probes stay on host loopback except for the red-team direct-access and the rate-rotation/connection checks, which use only bridge IPs and short-lived containers belonging to the current local Compose project. No suite contacts a public, third-party, government, or production target.
 
-MIRAGE is a deterministic deception edge and behavioral scoring gateway designed to pair with application authentication, network-layer rate controls, and environment-specific deployment hardening.
+Lantern is a deterministic deception edge and behavioral scoring gateway designed to pair with application authentication, network-layer rate controls, and environment-specific deployment hardening.
 
 ## Copyright
 

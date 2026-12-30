@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-MIRAGE is a defensive research MVP evaluated against a synthetic, single-edge
+Lantern is a defensive research MVP evaluated against a synthetic, single-edge
 Docker Compose deployment. The [reviewer brief](docs/REVIEWER-BRIEF.md)
 records the scope of the local evidence. The protected application must enforce
 its own authentication and authorization. Hosted release assurance and
