@@ -40,6 +40,12 @@ and the requirements for a real-service pilot.
 | Review a candidate for GitHub | [Publication and release gates](docs/PUBLICATION.md) |
 | Report a security concern | [Security policy](SECURITY.md) |
 
+## Download
+
+GitHub Releases include `lantern-sentinel` and `lantern-demo` for Linux amd64, Linux arm64, Windows amd64, macOS arm64, and macOS amd64. The Docker Compose demo remains the supported local evaluation path.
+
+https://github.com/Protocol-X-01/Lantern/releases
+
 ## Start locally
 
 Use a fresh checkout on a Linux host with Docker Compose v2 or later and OpenSSL.
