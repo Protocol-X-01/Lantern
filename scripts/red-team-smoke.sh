@@ -103,10 +103,15 @@ EOF
   chmod 600 .env
 }
 
+compose_id() {
+  docker compose ps --status running --status paused -q "$1"
+}
+
 wait_for_sentinel() {
-  local health=""
+  local health="" sentinel_id=""
   for _ in $(seq 1 30); do
-    health=$(docker inspect mirage-sentinel-1 --format '{{.State.Health.Status}}' 2>/dev/null || true)
+    sentinel_id=$(compose_id sentinel)
+    health=$(docker inspect "$sentinel_id" --format '{{.State.Health.Status}}' 2>/dev/null || true)
     [[ "$health" == healthy ]] && return 0
     sleep 1
   done
@@ -115,9 +120,12 @@ wait_for_sentinel() {
 }
 
 wait_for_gateway() {
+  local gateway_id="" edge_id=""
   for _ in $(seq 1 30); do
-    if [[ $(docker inspect mirage-gateway-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
-      [[ $(docker inspect mirage-edge-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+    gateway_id=$(compose_id gateway)
+    edge_id=$(compose_id edge)
+    if [[ $(docker inspect "$gateway_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+      [[ $(docker inspect "$edge_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
       docker compose exec -T gateway nginx -t >/dev/null 2>&1 && \
       docker compose exec -T edge nginx -t >/dev/null 2>&1; then
       return 0
@@ -206,10 +214,14 @@ def require(condition, detail):
     if not condition:
         raise RuntimeError(detail)
 
-gateway=json.loads(subprocess.check_output(["docker", "inspect", "mirage-gateway-1"]))[0]
+def compose_id(service):
+    return subprocess.check_output(["docker", "compose", "ps", "--status", "running", "--status", "paused", "-q", service], text=True).strip()
+
+gateway=json.loads(subprocess.check_output(["docker", "inspect", compose_id("gateway")]))[0]
 project=gateway.get("Config", {}).get("Labels", {}).get("com.docker.compose.project")
 require(project, "could not determine current Compose project for bridge checks")
-for name, path in (("mirage-backend-1", "/"), ("mirage-sentinel-1", "/auth"), ("mirage-sentinel-1", "/metrics"), ("mirage-labyrinth-1", "/"), ("mirage-gateway-1", "/")):
+for service, path in (("backend", "/"), ("sentinel", "/auth"), ("sentinel", "/metrics"), ("labyrinth", "/"), ("gateway", "/")):
+    name=compose_id(service)
     obj=json.loads(subprocess.check_output(["docker", "inspect", name]))[0]
     require(obj.get("Config", {}).get("Labels", {}).get("com.docker.compose.project") == project, (name, "outside current Compose project"))
     ip=next(iter(obj["NetworkSettings"]["Networks"].values()))["IPAddress"]

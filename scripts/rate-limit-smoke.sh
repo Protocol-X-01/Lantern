@@ -126,10 +126,15 @@ END {
   rm -f "$output"
 }
 
+compose_id() {
+  docker compose ps --status running --status paused -q "$1"
+}
+
 wait_for_sentinel() {
-  local health=""
+  local health="" sentinel_id=""
   for _ in $(seq 1 45); do
-    health=$(docker inspect mirage-sentinel-1 --format '{{.State.Health.Status}}' 2>/dev/null || true)
+    sentinel_id=$(compose_id sentinel)
+    health=$(docker inspect "$sentinel_id" --format '{{.State.Health.Status}}' 2>/dev/null || true)
     [[ "$health" == healthy ]] && return 0
     sleep 1
   done
@@ -138,9 +143,12 @@ wait_for_sentinel() {
 }
 
 wait_for_gateway() {
+  local gateway_id="" edge_id=""
   for _ in $(seq 1 30); do
-    if [[ $(docker inspect mirage-gateway-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
-      [[ $(docker inspect mirage-edge-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+    gateway_id=$(compose_id gateway)
+    edge_id=$(compose_id edge)
+    if [[ $(docker inspect "$gateway_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+      [[ $(docker inspect "$edge_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
       docker compose exec -T gateway nginx -t >/dev/null 2>&1 && \
       docker compose exec -T edge nginx -t >/dev/null 2>&1; then
       return 0

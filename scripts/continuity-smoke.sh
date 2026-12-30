@@ -69,10 +69,15 @@ trap restore EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+compose_id() {
+  docker compose ps --status running --status paused -q "$1"
+}
+
 wait_for_sentinel() {
-  local health=""
+  local health="" sentinel_id=""
   for _ in $(seq 1 30); do
-    health=$(docker inspect mirage-sentinel-1 --format '{{.State.Health.Status}}' 2>/dev/null || true)
+    sentinel_id=$(compose_id sentinel)
+    health=$(docker inspect "$sentinel_id" --format '{{.State.Health.Status}}' 2>/dev/null || true)
     [[ "$health" == healthy ]] && return 0
     sleep 1
   done
@@ -81,9 +86,12 @@ wait_for_sentinel() {
 }
 
 wait_for_gateway() {
+  local gateway_id="" edge_id=""
   for _ in $(seq 1 30); do
-    if [[ $(docker inspect mirage-gateway-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
-      [[ $(docker inspect mirage-edge-1 --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+    gateway_id=$(compose_id gateway)
+    edge_id=$(compose_id edge)
+    if [[ $(docker inspect "$gateway_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
+      [[ $(docker inspect "$edge_id" --format '{{.State.Status}}' 2>/dev/null || true) == running ]] && \
       docker compose exec -T gateway nginx -t >/dev/null 2>&1 && \
       docker compose exec -T edge nginx -t >/dev/null 2>&1; then
       return 0
@@ -206,7 +214,7 @@ print(f"PASS 256-request local burst preserved demo journey; p95={p95:.3f}s")
 PY
 python3 scripts/continuity-journey.py "$base" journey
 write_policy fail_closed
-docker update --cpus 0.01 mirage-sentinel-1 >/dev/null
+docker update --cpus 0.01 "$(compose_id sentinel)" >/dev/null
 python3 scripts/continuity-journey.py "$base" pressure "$refs"
 docker compose up -d --force-recreate sentinel >/dev/null
 wait_for_sentinel
@@ -221,9 +229,10 @@ echo 'PASS fail_closed returns HTTP 503 and does not forward to the origin'
 docker compose start sentinel >/dev/null
 wait_for_sentinel
 write_policy fail_closed
-docker pause mirage-sentinel-1 >/dev/null
+sentinel_id=$(compose_id sentinel)
+docker pause "$sentinel_id" >/dev/null
 verify_journey_unavailable fail_closed 'MIRAGE Sentinel is unavailable'
-docker unpause mirage-sentinel-1 >/dev/null
+docker unpause "$sentinel_id" >/dev/null
 wait_for_sentinel
 echo 'PASS unresponsive Sentinel deadline fails closed for the synthetic task journey'
 
